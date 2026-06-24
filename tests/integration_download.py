@@ -105,10 +105,13 @@ def run_case(
                 command.extend(["--sha256", "0" * 64 if bad_sha256 else sha256])
             if use_md5:
                 command.extend(["--md5", "0" * 32 if bad_md5 else md5])
+            env = os.environ.copy()
+            env["UPDATER_TEST_NO_UI"] = "1"
             result = subprocess.run(
                 command,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                env=env,
                 timeout=60,
             )
             if bad_md5 or bad_sha256:

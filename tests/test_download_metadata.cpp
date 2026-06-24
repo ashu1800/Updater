@@ -29,6 +29,13 @@ TEST(download_file_name_falls_back_to_url_path) {
     ASSERT_EQ(std::wstring(L"My App.exe"), name);
 }
 
+TEST(download_file_name_decodes_utf8_url_path) {
+    auto name = resolve_download_file_name(L"",
+                                           L"https://example.com/download/%E5%90%AF%E5%8A%A8%E6%9B%B4%E6%96%B0.exe",
+                                           L"C:\\Target\\TargetApp.exe");
+    ASSERT_EQ(std::wstring(L"启动更新.exe"), name);
+}
+
 TEST(download_file_name_falls_back_to_target) {
     auto name = resolve_download_file_name(L"",
                                            L"https://example.com/download/",

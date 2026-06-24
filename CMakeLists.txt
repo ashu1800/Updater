@@ -12,6 +12,7 @@ add_library(updater_core
     src/hash.cpp
     src/log.cpp
     src/ui_format.cpp
+    src/ui_layout.cpp
 )
 
 target_include_directories(updater_core PUBLIC src)
@@ -34,6 +35,7 @@ add_executable(updater_tests
     tests/test_download_metadata.cpp
     tests/test_download_plan.cpp
     tests/test_hash.cpp
+    tests/test_ui_layout.cpp
     tests/test_ui_format.cpp
     tests/test_main.cpp
 )

@@ -151,7 +151,7 @@ std::wstring from_url(const std::wstring& url) {
     if (!without_query.empty() && without_query.back() == L'/') {
         return L"";
     }
-    std::wstring name = sanitize_file_name(percent_decode_ascii(without_query));
+    std::wstring name = sanitize_file_name(utf8_percent_decode(without_query));
     if (name.find(L":") != std::wstring::npos) {
         return L"";
     }

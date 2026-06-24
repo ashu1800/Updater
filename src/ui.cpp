@@ -1,6 +1,7 @@
 #include "ui.h"
 
 #include "ui_format.h"
+#include "ui_layout.h"
 
 #include <algorithm>
 #include <windowsx.h>
@@ -8,8 +9,6 @@
 namespace {
 
 constexpr wchar_t WindowClassName[] = L"LightweightUpdaterWindow";
-constexpr int WindowWidth = 480;
-constexpr int WindowHeight = 240;
 constexpr ULONGLONG RepaintIntervalMs = 100;
 
 constexpr COLORREF ColorBackground = RGB(255, 255, 255);
@@ -22,14 +21,6 @@ constexpr COLORREF ColorBorder = RGB(226, 232, 240);
 constexpr COLORREF ColorPrimaryHover = RGB(29, 78, 216);
 constexpr COLORREF ColorPrimaryPressed = RGB(30, 64, 175);
 constexpr COLORREF ColorDisabled = RGB(203, 213, 225);
-
-RECT progress_rect() {
-    return RECT{24, 150, 360, 168};
-}
-
-RECT cancel_button_rect() {
-    return RECT{372, 184, 436, 214};
-}
 
 int percentage_from_bytes(std::uint64_t downloaded, std::uint64_t total_size) {
     if (total_size == 0) {
@@ -158,9 +149,10 @@ bool ProgressUi::create() {
     title_font_ = create_ui_font(10, FW_SEMIBOLD);
     body_font_ = create_ui_font(9, FW_NORMAL);
 
+    SIZE window_size = updater_window_size_for_client();
     window_ = CreateWindowExW(0, WindowClassName, title_.c_str(),
                               WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
-                              CW_USEDEFAULT, CW_USEDEFAULT, WindowWidth, WindowHeight,
+                              CW_USEDEFAULT, CW_USEDEFAULT, window_size.cx, window_size.cy,
                               nullptr, nullptr, GetModuleHandleW(nullptr), this);
     if (!window_) {
         return false;

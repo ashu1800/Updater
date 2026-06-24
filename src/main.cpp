@@ -11,6 +11,16 @@
 
 #include <exception>
 
+namespace {
+
+bool test_no_ui_enabled() {
+    wchar_t value[8]{};
+    DWORD length = GetEnvironmentVariableW(L"UPDATER_TEST_NO_UI", value, 8);
+    return length > 0 && wcscmp(value, L"1") == 0;
+}
+
+}  // namespace
+
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -21,9 +31,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     ParseResult parsed = parse_arguments(argc, argv);
     LocalFree(argv);
 
+    bool no_ui = test_no_ui_enabled();
+
     if (!parsed.ok) {
         log_line(L"参数错误：" + parsed.error);
-        MessageBoxW(nullptr, parsed.error.c_str(), L"更新器", MB_ICONERROR);
+        if (!no_ui) {
+            MessageBoxW(nullptr, parsed.error.c_str(), L"更新器", MB_ICONERROR);
+        }
         return static_cast<int>(parsed.exit_code);
     }
 
@@ -36,7 +50,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     }
 
     ProgressUi ui(options.title);
-    if (!ui.create()) {
+    if (!no_ui && !ui.create()) {
         log_line(L"进度窗口创建失败，继续执行更新");
     }
     ui.set_file_info(extract_file_name(options.target), 0);
@@ -82,6 +96,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     ui.set_status(L"更新完成");
     ui.set_progress(100);
-    Sleep(700);
+    if (!no_ui) {
+        Sleep(700);
+    }
     return static_cast<int>(ExitCode::Success);
 }
