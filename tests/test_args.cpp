@@ -29,6 +29,29 @@ TEST(parse_rejects_bad_sha256) {
     ASSERT_EQ(ExitCode::InvalidArguments, result.exit_code);
 }
 
+TEST(parse_rejects_when_no_hash_is_provided) {
+    const wchar_t* argv[] = {
+        L"updater.exe",
+        L"--url", L"https://example.com/app.exe",
+        L"--target", L"C:\\App\\app.exe"
+    };
+    auto result = parse_arguments(5, const_cast<wchar_t**>(argv));
+    ASSERT_TRUE(!result.ok);
+    ASSERT_EQ(ExitCode::InvalidArguments, result.exit_code);
+}
+
+TEST(parse_rejects_bad_md5) {
+    const wchar_t* argv[] = {
+        L"updater.exe",
+        L"--url", L"https://example.com/app.exe",
+        L"--md5", L"bad",
+        L"--target", L"C:\\App\\app.exe"
+    };
+    auto result = parse_arguments(7, const_cast<wchar_t**>(argv));
+    ASSERT_TRUE(!result.ok);
+    ASSERT_EQ(ExitCode::InvalidArguments, result.exit_code);
+}
+
 TEST(parse_rejects_missing_target_file) {
     const wchar_t* argv[] = {
         L"updater.exe",
@@ -63,6 +86,26 @@ TEST(parse_accepts_required_arguments) {
     ASSERT_EQ(120, result.options.timeout_seconds);
 }
 
+TEST(parse_accepts_md5_without_sha256) {
+    {
+        std::ofstream file("target_arg_test.exe", std::ios::binary);
+        file << "old";
+    }
+
+    const wchar_t* argv[] = {
+        L"updater.exe",
+        L"--url", L"https://example.com/app.exe",
+        L"--md5", L"900150983cd24fb0d6963f7d28e17f72",
+        L"--target", L"target_arg_test.exe"
+    };
+    auto result = parse_arguments(7, const_cast<wchar_t**>(argv));
+    DeleteFileW(L"target_arg_test.exe");
+
+    ASSERT_TRUE(result.ok);
+    ASSERT_EQ(std::wstring(L"900150983cd24fb0d6963f7d28e17f72"), result.options.md5);
+    ASSERT_TRUE(result.options.sha256.empty());
+}
+
 TEST(parse_accepts_optional_arguments) {
     {
         std::ofstream file("target_arg_test.exe", std::ios::binary);
@@ -93,6 +136,7 @@ TEST(build_argument_string_preserves_switch_like_args) {
     UpdaterOptions options;
     options.url = L"https://example.com/app.exe";
     options.sha256 = L"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    options.md5 = L"900150983cd24fb0d6963f7d28e17f72";
     options.target = L"C:\\Program Files\\App\\app.exe";
     options.launch = L"C:\\Program Files\\App\\app.exe";
     options.launch_args = L"--updated --path=\"C:\\Program Files\\App\"";
@@ -102,5 +146,6 @@ TEST(build_argument_string_preserves_switch_like_args) {
     auto command_line = build_argument_string(options, true);
 
     ASSERT_TRUE(command_line.find(L"--args \"--updated --path=\\\"C:\\\\Program Files\\\\App\\\"\"") != std::wstring::npos);
+    ASSERT_TRUE(command_line.find(L"--md5 \"900150983cd24fb0d6963f7d28e17f72\"") != std::wstring::npos);
     ASSERT_TRUE(command_line.find(L"--elevated-child") != std::wstring::npos);
 }

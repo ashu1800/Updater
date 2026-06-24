@@ -1,10 +1,10 @@
 # Lightweight Updater
 
-轻量 Windows 单文件自动更新器。主程序释放并启动 `updater.exe`，更新器负责下载新 `exe`、校验 `SHA256`、备份旧文件、替换目标文件，并启动新版本。
+轻量 Windows 单文件自动更新器。主程序释放并启动 `updater.exe`，更新器负责下载新 `exe`、校验 `SHA256`/`MD5`、备份旧文件、替换目标文件，并启动新版本。
 
 下载阶段会自动探测服务器是否支持 HTTP Range。文件大于等于 `4MB`、服务器返回 `206 Partial Content` 且响应包含可解析的 `Content-Range` 总大小时，更新器最多使用 `4` 个线程分片下载；否则自动退回单线程下载。
 
-更新窗口使用原生 Win32/GDI 自绘轻量界面，显示当前状态、文件名称、文件大小、下载速度、圆角进度条和百分比。文件名来自 `--target`，文件大小来自服务端可获取的 `Content-Length` 或 Range 探测结果，未知时显示 `未知`。
+更新窗口使用原生 Win32/GDI 双缓冲自绘轻量界面，显示当前状态、文件名称、文件大小、下载速度、圆角进度条和百分比。文件名优先来自 `Content-Disposition`，其次来自 URL，最后回退到 `--target`，文件大小来自服务端可获取的 `Content-Length` 或 Range 探测结果，未知时显示 `未知`。
 
 ## 参数
 
@@ -12,6 +12,7 @@
 updater.exe `
   --url "https://example.com/app.exe" `
   --sha256 "<64位sha256>" `
+  --md5 "<32位md5>" `
   --target "C:\Path\App.exe" `
   --launch "C:\Path\App.exe" `
   --args "--updated" `
@@ -19,7 +20,7 @@ updater.exe `
   --timeout 120
 ```
 
-必填参数：`--url`、`--sha256`、`--target`。
+必填参数：`--url`、`--target`，以及 `--sha256` / `--md5` 至少一个。若同时传入 `--sha256` 和 `--md5`，两者都必须校验通过。
 
 ## 退出码
 

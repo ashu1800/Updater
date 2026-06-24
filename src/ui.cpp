@@ -3,13 +3,14 @@
 #include "ui_format.h"
 
 #include <algorithm>
+#include <windowsx.h>
 
 namespace {
 
 constexpr wchar_t WindowClassName[] = L"LightweightUpdaterWindow";
-constexpr int CancelButtonId = 1001;
-constexpr int WindowWidth = 460;
-constexpr int WindowHeight = 220;
+constexpr int WindowWidth = 480;
+constexpr int WindowHeight = 240;
+constexpr ULONGLONG RepaintIntervalMs = 100;
 
 constexpr COLORREF ColorBackground = RGB(255, 255, 255);
 constexpr COLORREF ColorInfoBackground = RGB(246, 248, 251);
@@ -18,9 +19,16 @@ constexpr COLORREF ColorPrimary = RGB(37, 99, 235);
 constexpr COLORREF ColorText = RGB(17, 24, 39);
 constexpr COLORREF ColorMuted = RGB(107, 114, 128);
 constexpr COLORREF ColorBorder = RGB(226, 232, 240);
+constexpr COLORREF ColorPrimaryHover = RGB(29, 78, 216);
+constexpr COLORREF ColorPrimaryPressed = RGB(30, 64, 175);
+constexpr COLORREF ColorDisabled = RGB(203, 213, 225);
 
 RECT progress_rect() {
-    return RECT{24, 132, 356, 150};
+    return RECT{24, 150, 360, 168};
+}
+
+RECT cancel_button_rect() {
+    return RECT{372, 184, 436, 214};
 }
 
 int percentage_from_bytes(std::uint64_t downloaded, std::uint64_t total_size) {
@@ -82,13 +90,41 @@ void draw_label_value(HDC device_context,
                       const std::wstring& value,
                       int top,
                       HFONT font) {
-    RECT label_rect{36, top, 112, top + 22};
-    RECT value_rect{116, top, 420, top + 22};
+    RECT label_rect{40, top, 116, top + 22};
+    RECT value_rect{124, top, 428, top + 22};
     draw_text(device_context, label, label_rect, font, ColorMuted,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     draw_text(device_context, value, value_rect, font, ColorText,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
+
+struct MemoryDc {
+    HDC dc = nullptr;
+    HBITMAP bitmap = nullptr;
+    HGDIOBJ old_bitmap = nullptr;
+
+    MemoryDc(HDC target, int width, int height) {
+        dc = CreateCompatibleDC(target);
+        if (dc) {
+            bitmap = CreateCompatibleBitmap(target, width, height);
+        }
+        if (dc && bitmap) {
+            old_bitmap = SelectObject(dc, bitmap);
+        }
+    }
+
+    ~MemoryDc() {
+        if (old_bitmap) {
+            SelectObject(dc, old_bitmap);
+        }
+        if (bitmap) {
+            DeleteObject(bitmap);
+        }
+        if (dc) {
+            DeleteDC(dc);
+        }
+    }
+};
 
 }  // namespace
 
@@ -126,14 +162,6 @@ bool ProgressUi::create() {
         return false;
     }
 
-    cancel_ = CreateWindowW(L"BUTTON", L"取消", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                            352, 162, 72, 28, window_,
-                            reinterpret_cast<HMENU>(static_cast<INT_PTR>(CancelButtonId)),
-                            GetModuleHandleW(nullptr), nullptr);
-    if (body_font_) {
-        SendMessageW(cancel_, WM_SETFONT, reinterpret_cast<WPARAM>(body_font_), TRUE);
-    }
-
     ShowWindow(window_, SW_SHOW);
     UpdateWindow(window_);
     return true;
@@ -144,13 +172,13 @@ void ProgressUi::set_status(const std::wstring& text) {
     if (text.find(L"正在下载") == std::wstring::npos) {
         speed_text_ = L"--";
     }
-    invalidate_window();
+    request_repaint(true);
     pump();
 }
 
 void ProgressUi::set_progress(int percent) {
     progress_percent_ = std::clamp(percent, 0, 100);
-    invalidate_progress();
+    request_repaint(false);
     pump();
 }
 
@@ -159,7 +187,7 @@ void ProgressUi::set_file_info(const std::wstring& name, std::uint64_t total_siz
         file_name_ = name;
     }
     file_size_ = total_size > 0 ? format_file_size(total_size) : L"未知";
-    invalidate_window();
+    request_repaint(true);
     pump();
 }
 
@@ -178,7 +206,7 @@ void ProgressUi::set_download_stats(std::uint64_t downloaded, std::uint64_t tota
                                                 static_cast<double>(elapsed));
         }
     }
-    invalidate_window();
+    request_repaint(false);
     pump();
 }
 
@@ -197,53 +225,69 @@ bool ProgressUi::cancelled() const {
 void ProgressUi::paint(HDC device_context) {
     RECT client{};
     GetClientRect(window_, &client);
-    fill_rect(device_context, client, ColorBackground);
+    int width = client.right - client.left;
+    int height = client.bottom - client.top;
+    MemoryDc buffer(device_context, width, height);
+    HDC paint_dc = buffer.dc ? buffer.dc : device_context;
+    fill_rect(paint_dc, client, ColorBackground);
 
-    RECT status_rect{24, 18, 420, 44};
-    draw_text(device_context, status_text_, status_rect, title_font_, ColorText,
+    RECT status_rect{24, 18, 436, 46};
+    draw_text(paint_dc, status_text_, status_rect, title_font_, ColorText,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
-    RECT info_rect{24, 52, 424, 118};
-    draw_round_rect(device_context, info_rect, ColorInfoBackground, 12);
+    RECT info_rect{24, 58, 436, 132};
+    draw_round_rect(paint_dc, info_rect, ColorInfoBackground, 12);
 
     HPEN border_pen = CreatePen(PS_SOLID, 1, ColorBorder);
-    HGDIOBJ old_pen = SelectObject(device_context, border_pen);
-    HGDIOBJ hollow = SelectObject(device_context, GetStockObject(HOLLOW_BRUSH));
-    RoundRect(device_context, info_rect.left, info_rect.top, info_rect.right, info_rect.bottom, 12, 12);
-    SelectObject(device_context, hollow);
-    SelectObject(device_context, old_pen);
+    HGDIOBJ old_pen = SelectObject(paint_dc, border_pen);
+    HGDIOBJ hollow = SelectObject(paint_dc, GetStockObject(HOLLOW_BRUSH));
+    RoundRect(paint_dc, info_rect.left, info_rect.top, info_rect.right, info_rect.bottom, 12, 12);
+    SelectObject(paint_dc, hollow);
+    SelectObject(paint_dc, old_pen);
     DeleteObject(border_pen);
 
-    draw_label_value(device_context, L"文件名称", file_name_, 62, body_font_);
-    draw_label_value(device_context, L"文件大小", file_size_, 84, body_font_);
-    draw_label_value(device_context, L"下载速度", speed_text_, 106, body_font_);
+    draw_label_value(paint_dc, L"文件名称", file_name_, 68, body_font_);
+    draw_label_value(paint_dc, L"文件大小", file_size_, 90, body_font_);
+    draw_label_value(paint_dc, L"下载速度", speed_text_, 112, body_font_);
 
     RECT track = progress_rect();
-    draw_round_rect(device_context, track, ColorTrack, 10);
+    draw_round_rect(paint_dc, track, ColorTrack, 10);
     RECT fill = track;
     fill.right = fill.left + ((track.right - track.left) * progress_percent_) / 100;
     if (fill.right > fill.left) {
-        draw_round_rect(device_context, fill, ColorPrimary, 10);
+        draw_round_rect(paint_dc, fill, ColorPrimary, 10);
     }
 
-    RECT percent_rect{366, 128, 424, 154};
-    draw_text(device_context, std::to_wstring(progress_percent_) + L"%", percent_rect,
+    RECT percent_rect{372, 146, 436, 172};
+    draw_text(paint_dc, std::to_wstring(progress_percent_) + L"%", percent_rect,
               title_font_, ColorPrimary, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+
+    RECT button = cancel_button_rect();
+    COLORREF button_color = cancelled_ ? ColorDisabled :
+        (cancel_pressed_ ? ColorPrimaryPressed : (cancel_hovered_ ? ColorPrimaryHover : ColorPrimary));
+    draw_round_rect(paint_dc, button, button_color, 10);
+    draw_text(paint_dc, L"取消", button, body_font_, RGB(255, 255, 255),
+              DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    if (buffer.dc) {
+        BitBlt(device_context, 0, 0, width, height, buffer.dc, 0, 0, SRCCOPY);
+    }
 }
 
-void ProgressUi::invalidate_progress() {
+void ProgressUi::request_repaint(bool immediate) {
     if (!window_) {
         return;
     }
-    RECT rect = progress_rect();
-    rect.right = 424;
-    InvalidateRect(window_, &rect, FALSE);
-}
-
-void ProgressUi::invalidate_window() {
-    if (window_) {
+    ULONGLONG now = GetTickCount();
+    if (immediate || now - last_repaint_at_ >= RepaintIntervalMs) {
+        last_repaint_at_ = now;
         InvalidateRect(window_, nullptr, FALSE);
     }
+}
+
+bool ProgressUi::is_cancel_button_point(POINT point) const {
+    RECT button = cancel_button_rect();
+    return PtInRect(&button, point) != 0;
 }
 
 LRESULT CALLBACK ProgressUi::window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -254,14 +298,48 @@ LRESULT CALLBACK ProgressUi::window_proc(HWND hwnd, UINT message, WPARAM wparam,
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
     }
 
-    if (self && message == WM_COMMAND && LOWORD(wparam) == CancelButtonId) {
-        self->cancelled_ = true;
-        EnableWindow(self->cancel_, FALSE);
-        return 0;
-    }
     if (self && message == WM_CLOSE) {
         self->cancelled_ = true;
-        EnableWindow(self->cancel_, FALSE);
+        self->cancel_pressed_ = false;
+        self->request_repaint(true);
+        return 0;
+    }
+    if (self && message == WM_MOUSEMOVE) {
+        POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+        bool hovered = self->is_cancel_button_point(point) && !self->cancelled_;
+        if (hovered != self->cancel_hovered_) {
+            self->cancel_hovered_ = hovered;
+            TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT), TME_LEAVE, hwnd, 0};
+            TrackMouseEvent(&track);
+            self->request_repaint(true);
+        }
+        return 0;
+    }
+    if (self && message == WM_MOUSELEAVE) {
+        self->cancel_hovered_ = false;
+        self->cancel_pressed_ = false;
+        self->request_repaint(true);
+        return 0;
+    }
+    if (self && message == WM_LBUTTONDOWN) {
+        POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+        if (!self->cancelled_ && self->is_cancel_button_point(point)) {
+            self->cancel_pressed_ = true;
+            SetCapture(hwnd);
+            self->request_repaint(true);
+        }
+        return 0;
+    }
+    if (self && message == WM_LBUTTONUP) {
+        POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+        bool clicked = self->cancel_pressed_ && self->is_cancel_button_point(point);
+        self->cancel_pressed_ = false;
+        ReleaseCapture();
+        if (clicked && !self->cancelled_) {
+            self->cancelled_ = true;
+            self->cancel_hovered_ = false;
+        }
+        self->request_repaint(true);
         return 0;
     }
     if (self && message == WM_PAINT) {

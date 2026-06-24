@@ -44,25 +44,29 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::wstring download_path = temp_download_path();
     DeleteFileW(download_path.c_str());
 
-    if (!download_file(options.url, download_path, options.timeout_seconds, ui)) {
+    if (!download_file(options.url, options.target, download_path, options.timeout_seconds, ui)) {
         DeleteFileW(download_path.c_str());
         return static_cast<int>(ExitCode::DownloadFailed);
     }
 
     ui.set_status(L"正在校验文件...");
     try {
-        std::wstring actual_hash = sha256_file_hex(download_path);
-        if (actual_hash != options.sha256) {
+        if (!options.sha256.empty() && sha256_file_hex(download_path) != options.sha256) {
             log_line(L"SHA256 校验失败");
             DeleteFileW(download_path.c_str());
             return static_cast<int>(ExitCode::HashMismatch);
         }
+        if (!options.md5.empty() && md5_file_hex(download_path) != options.md5) {
+            log_line(L"MD5 校验失败");
+            DeleteFileW(download_path.c_str());
+            return static_cast<int>(ExitCode::HashMismatch);
+        }
     } catch (const std::exception&) {
-        log_line(L"SHA256 计算失败");
+        log_line(L"文件校验计算失败");
         DeleteFileW(download_path.c_str());
         return static_cast<int>(ExitCode::HashMismatch);
     }
-    log_line(L"SHA256 校验通过");
+    log_line(L"文件校验通过");
 
     ExitCode replace_code = replace_target(download_path, options.target, ui);
     if (replace_code != ExitCode::Success) {

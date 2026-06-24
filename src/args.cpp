@@ -11,8 +11,8 @@ bool is_switch(const wchar_t* value) {
     return value != nullptr && wcsncmp(value, L"--", 2) == 0;
 }
 
-bool is_hex_sha256(const std::wstring& value) {
-    if (value.size() != 64) {
+bool is_hex_digest(const std::wstring& value, size_t expected_length) {
+    if (value.size() != expected_length) {
         return false;
     }
     for (wchar_t ch : value) {
@@ -86,6 +86,8 @@ ParseResult parse_arguments(int argc, wchar_t** argv) {
             result.options.url = value;
         } else if (name == L"--sha256") {
             result.options.sha256 = lowercase(value);
+        } else if (name == L"--md5") {
+            result.options.md5 = lowercase(value);
         } else if (name == L"--target") {
             result.options.target = value;
         } else if (name == L"--launch") {
@@ -112,8 +114,16 @@ ParseResult parse_arguments(int argc, wchar_t** argv) {
         result.error = L"url 参数缺失或无效";
         return result;
     }
-    if (!is_hex_sha256(result.options.sha256)) {
-        result.error = L"sha256 参数缺失或无效";
+    if (result.options.sha256.empty() && result.options.md5.empty()) {
+        result.error = L"sha256 或 md5 参数至少需要提供一个";
+        return result;
+    }
+    if (!result.options.sha256.empty() && !is_hex_digest(result.options.sha256, 64)) {
+        result.error = L"sha256 参数无效";
+        return result;
+    }
+    if (!result.options.md5.empty() && !is_hex_digest(result.options.md5, 32)) {
+        result.error = L"md5 参数无效";
         return result;
     }
     if (result.options.target.empty() || !file_exists(result.options.target)) {
@@ -136,6 +146,7 @@ std::wstring build_argument_string(const UpdaterOptions& options, bool elevated_
     std::wstringstream stream;
     append_arg(stream, L"--url", options.url);
     append_arg(stream, L"--sha256", options.sha256);
+    append_arg(stream, L"--md5", options.md5);
     append_arg(stream, L"--target", options.target);
     append_arg(stream, L"--launch", options.launch);
     append_arg(stream, L"--args", options.launch_args);

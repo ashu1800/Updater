@@ -21,8 +21,8 @@ public:
 private:
     static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
     void paint(HDC device_context);
-    void invalidate_progress();
-    void invalidate_window();
+    void request_repaint(bool immediate);
+    bool is_cancel_button_point(POINT point) const;
 
     std::wstring title_;
     std::wstring status_text_ = L"准备更新...";
@@ -30,10 +30,12 @@ private:
     std::wstring file_size_ = L"未知";
     std::wstring speed_text_ = L"--";
     HWND window_ = nullptr;
-    HWND cancel_ = nullptr;
     HFONT title_font_ = nullptr;
     HFONT body_font_ = nullptr;
     ULONGLONG download_started_at_ = 0;
+    ULONGLONG last_repaint_at_ = 0;
     int progress_percent_ = 0;
     bool cancelled_ = false;
+    bool cancel_hovered_ = false;
+    bool cancel_pressed_ = false;
 };

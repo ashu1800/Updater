@@ -20,6 +20,7 @@ struct ElevationResult {
 struct UpdaterOptions {
     std::wstring url;
     std::wstring sha256;
+    std::wstring md5;
     std::wstring target;
     std::wstring launch;
     std::wstring launch_args;

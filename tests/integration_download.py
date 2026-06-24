@@ -14,6 +14,7 @@ class RangeHandler(http.server.BaseHTTPRequestHandler):
     payload = b""
     support_range = True
     omit_content_range = False
+    content_disposition = ""
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -35,12 +36,16 @@ class RangeHandler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             if not self.omit_content_range:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{len(self.payload)}")
+            if self.content_disposition:
+                self.send_header("Content-Disposition", self.content_disposition)
             self.end_headers()
             self.wfile.write(body)
             return
 
         self.send_response(200)
         self.send_header("Content-Length", str(len(self.payload)))
+        if self.content_disposition:
+            self.send_header("Content-Disposition", self.content_disposition)
         self.end_headers()
         self.wfile.write(self.payload)
 
@@ -48,20 +53,21 @@ class RangeHandler(http.server.BaseHTTPRequestHandler):
         return
 
 
-def run_server(payload, support_range, omit_content_range=False):
+def run_server(payload, support_range, omit_content_range=False, content_disposition=""):
     handler = type("Handler", (RangeHandler,), {})
     handler.payload = payload
     handler.support_range = support_range
     handler.omit_content_range = omit_content_range
+    handler.content_disposition = content_disposition
     server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server
 
 
-def run_case(updater, support_range, omit_content_range=False):
+def run_case(updater, support_range, omit_content_range=False, use_md5=False, bad_md5=False):
     payload = (b"0123456789abcdef" * 320 * 1024) + b"tail"
-    server = run_server(payload, support_range, omit_content_range)
+    server = run_server(payload, support_range, omit_content_range, 'attachment; filename="HeaderApp.exe"')
     try:
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = pathlib.Path(temp_dir)
@@ -72,25 +78,35 @@ def run_case(updater, support_range, omit_content_range=False):
             launcher.write_text(f"@echo off\r\necho launched>\"{launched}\"\r\n", encoding="ascii")
 
             sha256 = hashlib.sha256(payload).hexdigest()
+            md5 = hashlib.md5(payload).hexdigest()
             url = f"http://127.0.0.1:{server.server_address[1]}/payload.bin"
+            command = [
+                str(updater),
+                "--url",
+                url,
+                "--target",
+                str(old_target),
+                "--launch",
+                str(launcher),
+                "--timeout",
+                "30",
+            ]
+            if use_md5:
+                command.extend(["--md5", "0" * 32 if bad_md5 else md5])
+            else:
+                command.extend(["--sha256", sha256])
             result = subprocess.run(
-                [
-                    str(updater),
-                    "--url",
-                    url,
-                    "--sha256",
-                    sha256,
-                    "--target",
-                    str(old_target),
-                    "--launch",
-                    str(launcher),
-                    "--timeout",
-                    "30",
-                ],
+                command,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=60,
             )
+            if bad_md5:
+                if result.returncode != 30:
+                    raise AssertionError(f"bad md5 returned {result.returncode}")
+                if old_target.read_bytes() != b"old":
+                    raise AssertionError("target changed after bad md5")
+                return
             if result.returncode != 0:
                 raise AssertionError(f"updater returned {result.returncode}")
             if old_target.read_bytes() != payload:
@@ -108,6 +124,8 @@ def main():
     run_case(updater, support_range=True)
     run_case(updater, support_range=False)
     run_case(updater, support_range=True, omit_content_range=True)
+    run_case(updater, support_range=True, use_md5=True)
+    run_case(updater, support_range=False, use_md5=True, bad_md5=True)
     return 0
 
 

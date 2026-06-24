@@ -1,5 +1,6 @@
 #include "download.h"
 
+#include "download_metadata.h"
 #include "download_plan.h"
 #include "log.h"
 
@@ -30,6 +31,7 @@ struct UrlParts {
 struct RangeProbe {
     bool supported = false;
     std::uint64_t total_size = 0;
+    std::wstring content_disposition;
 };
 
 struct DownloadSession {
@@ -136,6 +138,24 @@ std::uint64_t query_content_length(HINTERNET request) {
     return 0;
 }
 
+std::wstring query_header_text(HINTERNET request, DWORD header) {
+    DWORD size = 0;
+    WinHttpQueryHeaders(request, header, WINHTTP_HEADER_NAME_BY_INDEX, nullptr, &size,
+                        WINHTTP_NO_HEADER_INDEX);
+    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || size == 0) {
+        return L"";
+    }
+    std::wstring value(size / sizeof(wchar_t), L'\0');
+    if (!WinHttpQueryHeaders(request, header, WINHTTP_HEADER_NAME_BY_INDEX, value.data(), &size,
+                             WINHTTP_NO_HEADER_INDEX)) {
+        return L"";
+    }
+    while (!value.empty() && value.back() == L'\0') {
+        value.pop_back();
+    }
+    return value;
+}
+
 RangeProbe probe_range_support(const UrlParts& parts, int timeout_seconds) {
     RangeProbe probe;
     InternetHandle session;
@@ -165,6 +185,7 @@ RangeProbe probe_range_support(const UrlParts& parts, int timeout_seconds) {
                             WINHTTP_NO_HEADER_INDEX)) {
         probe.total_size = parse_content_range_total(content_range);
     }
+    probe.content_disposition = query_header_text(request.value, WINHTTP_QUERY_CONTENT_DISPOSITION);
     probe.supported = probe.total_size > 0;
     return probe;
 }
@@ -321,6 +342,8 @@ bool download_range(const UrlParts& parts,
 }
 
 bool download_file_single_threaded(const UrlParts& parts,
+                                   const std::wstring& original_url,
+                                   const std::wstring& target_path,
                                    const std::wstring& output_path,
                                    int timeout_seconds,
                                    ProgressUi& ui,
@@ -350,7 +373,10 @@ bool download_file_single_threaded(const UrlParts& parts,
     std::uint64_t total_size = known_total_size != UnknownTotalSize
         ? known_total_size
         : query_content_length(request.value);
-    ui.set_file_info(L"", total_size);
+    ui.set_file_info(resolve_download_file_name(
+                         query_header_text(request.value, WINHTTP_QUERY_CONTENT_DISPOSITION),
+                         original_url, target_path),
+                     total_size);
 
     FileHandle output{CreateFileW(output_path.c_str(), GENERIC_WRITE, 0, nullptr,
                                   CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)};
@@ -404,6 +430,7 @@ bool download_file_single_threaded(const UrlParts& parts,
 }
 
 bool download_file_multithreaded(const UrlParts& parts,
+                                 const std::wstring& resolved_file_name,
                                  const std::wstring& output_path,
                                  int timeout_seconds,
                                  ProgressUi& ui,
@@ -424,7 +451,7 @@ bool download_file_multithreaded(const UrlParts& parts,
     threads.reserve(download_parts.size());
 
     ui.set_status(L"正在多线程下载...");
-    ui.set_file_info(L"", total_size);
+    ui.set_file_info(resolved_file_name, total_size);
     for (const auto& part : download_parts) {
         threads.emplace_back([&, part]() {
             download_range(parts, session, part, timeout_seconds, downloaded, completed_parts, failed);
@@ -471,6 +498,7 @@ bool download_file_multithreaded(const UrlParts& parts,
 }  // namespace
 
 bool download_file(const std::wstring& url,
+                   const std::wstring& target_path,
                    const std::wstring& output_path,
                    int timeout_seconds,
                    ProgressUi& ui) {
@@ -484,9 +512,13 @@ bool download_file(const std::wstring& url,
     RangeProbe probe = probe_range_support(parts, timeout_seconds);
     if (should_use_multithreaded_download(probe.supported, probe.total_size)) {
         log_line(L"启用多线程下载，总大小：" + std::to_wstring(probe.total_size));
-        return download_file_multithreaded(parts, output_path, timeout_seconds, ui, probe.total_size);
+        return download_file_multithreaded(parts,
+                                           resolve_download_file_name(probe.content_disposition,
+                                                                      url, target_path),
+                                           output_path, timeout_seconds, ui, probe.total_size);
     }
 
     log_line(L"使用单线程下载");
-    return download_file_single_threaded(parts, output_path, timeout_seconds, ui, UnknownTotalSize);
+    return download_file_single_threaded(parts, url, target_path, output_path, timeout_seconds, ui,
+                                         UnknownTotalSize);
 }

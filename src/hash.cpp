@@ -53,9 +53,9 @@ std::wstring to_hex(const unsigned char* bytes, size_t size) {
     return output;
 }
 
-}  // namespace
-
-std::wstring sha256_file_hex(const std::wstring& path) {
+std::wstring hash_file_hex(const std::wstring& path,
+                           const wchar_t* algorithm_name,
+                           size_t digest_size) {
     FileHandle file{CreateFileW(path.c_str(), GENERIC_READ,
                                 FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
@@ -64,8 +64,8 @@ std::wstring sha256_file_hex(const std::wstring& path) {
     }
 
     AlgHandle algorithm;
-    check_status(BCryptOpenAlgorithmProvider(&algorithm.value, BCRYPT_SHA256_ALGORITHM, nullptr, 0),
-                 "failed to open sha256 provider");
+    check_status(BCryptOpenAlgorithmProvider(&algorithm.value, algorithm_name, nullptr, 0),
+                 "failed to open hash provider");
 
     DWORD object_size = 0;
     DWORD result_size = 0;
@@ -96,9 +96,19 @@ std::wstring sha256_file_hex(const std::wstring& path) {
         }
     }
 
-    std::array<unsigned char, 32> digest{};
+    std::vector<unsigned char> digest(digest_size);
     check_status(BCryptFinishHash(hash.value, digest.data(), static_cast<ULONG>(digest.size()), 0),
                  "failed to finish hash");
 
     return to_hex(digest.data(), digest.size());
+}
+
+}  // namespace
+
+std::wstring sha256_file_hex(const std::wstring& path) {
+    return hash_file_hex(path, BCRYPT_SHA256_ALGORITHM, 32);
+}
+
+std::wstring md5_file_hex(const std::wstring& path) {
+    return hash_file_hex(path, BCRYPT_MD5_ALGORITHM, 16);
 }
