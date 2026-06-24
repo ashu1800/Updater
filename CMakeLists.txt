@@ -1,0 +1,51 @@
+cmake_minimum_required(VERSION 3.20)
+project(LightweightUpdater LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+add_library(updater_core
+    src/args.cpp
+    src/hash.cpp
+    src/log.cpp
+)
+
+target_include_directories(updater_core PUBLIC src)
+target_compile_definitions(updater_core PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(updater_core PRIVATE bcrypt)
+
+add_executable(updater WIN32
+    src/download.cpp
+    src/elevation.cpp
+    src/file_ops.cpp
+    src/main.cpp
+    src/ui.cpp
+)
+
+target_link_libraries(updater PRIVATE updater_core winhttp comctl32 shell32)
+target_compile_definitions(updater PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+
+add_executable(updater_tests
+    tests/test_args.cpp
+    tests/test_hash.cpp
+    tests/test_main.cpp
+)
+
+target_link_libraries(updater_tests PRIVATE updater_core)
+target_compile_definitions(updater_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+
+if (MSVC)
+    target_compile_options(updater_core PRIVATE /utf-8)
+    target_compile_options(updater_tests PRIVATE /utf-8)
+    target_compile_options(updater PRIVATE /utf-8)
+    target_compile_options(updater PRIVATE /O1 /Gy /Gw)
+    target_link_options(updater PRIVATE /OPT:REF /OPT:ICF)
+endif()
+
+if (MINGW)
+    target_link_options(updater PRIVATE -municode)
+endif()
+
+enable_testing()
+add_test(NAME updater_tests COMMAND updater_tests)

@@ -1,0 +1,4 @@
+build*/
+*.user
+*.log
+build_msvc_once.bat
