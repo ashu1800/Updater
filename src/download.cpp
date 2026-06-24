@@ -32,6 +32,11 @@ struct RangeProbe {
     std::uint64_t total_size = 0;
 };
 
+struct DownloadSession {
+    std::wstring temp_directory;
+    std::wstring id;
+};
+
 struct InternetHandle {
     HINTERNET value = nullptr;
     ~InternetHandle() {
@@ -160,26 +165,35 @@ RangeProbe probe_range_support(const UrlParts& parts, int timeout_seconds) {
                             WINHTTP_NO_HEADER_INDEX)) {
         probe.total_size = parse_content_range_total(content_range);
     }
-    if (probe.total_size == 0) {
-        probe.total_size = query_content_length(request.value);
-    }
-
     probe.supported = probe.total_size > 0;
     return probe;
 }
 
-std::wstring part_path_for_index(int index) {
+std::wstring updater_temp_directory() {
     wchar_t temp_path[MAX_PATH]{};
     DWORD length = GetTempPathW(MAX_PATH, temp_path);
     std::wstring directory = length > 0 ? std::wstring(temp_path, length) : L".\\";
     directory += L"Updater";
     CreateDirectoryW(directory.c_str(), nullptr);
-    return directory + L"\\part-" + std::to_wstring(index) + L".tmp";
+    return directory;
 }
 
-void cleanup_parts(const std::vector<DownloadPart>& parts) {
+DownloadSession create_download_session() {
+    DownloadSession session;
+    session.temp_directory = updater_temp_directory();
+    LARGE_INTEGER counter{};
+    QueryPerformanceCounter(&counter);
+    session.id = std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(counter.QuadPart);
+    return session;
+}
+
+std::wstring part_path_for_index(const DownloadSession& session, int index) {
+    return build_part_path(session.temp_directory, session.id, index);
+}
+
+void cleanup_parts(const DownloadSession& session, const std::vector<DownloadPart>& parts) {
     for (const auto& part : parts) {
-        DeleteFileW(part_path_for_index(part.index).c_str());
+        DeleteFileW(part_path_for_index(session, part.index).c_str());
     }
 }
 
@@ -206,7 +220,9 @@ bool append_file_to_output(const std::wstring& part_path, HANDLE output) {
     }
 }
 
-bool merge_parts(const std::vector<DownloadPart>& parts, const std::wstring& output_path) {
+bool merge_parts(const DownloadSession& session,
+                 const std::vector<DownloadPart>& parts,
+                 const std::wstring& output_path) {
     FileHandle output{CreateFileW(output_path.c_str(), GENERIC_WRITE, 0, nullptr,
                                   CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)};
     if (output.value == INVALID_HANDLE_VALUE) {
@@ -214,7 +230,7 @@ bool merge_parts(const std::vector<DownloadPart>& parts, const std::wstring& out
     }
 
     for (const auto& part : parts) {
-        if (!append_file_to_output(part_path_for_index(part.index), output.value)) {
+        if (!append_file_to_output(part_path_for_index(session, part.index), output.value)) {
             return false;
         }
     }
@@ -222,14 +238,16 @@ bool merge_parts(const std::vector<DownloadPart>& parts, const std::wstring& out
 }
 
 bool download_range(const UrlParts& parts,
+                    const DownloadSession& download_session,
                     const DownloadPart& part,
                     int timeout_seconds,
                     std::atomic<unsigned long long>& downloaded,
+                    std::atomic<int>& completed_parts,
                     std::atomic<bool>& failed) {
-    InternetHandle session;
+    InternetHandle http_session;
     InternetHandle connect;
     InternetHandle request;
-    if (!create_request(parts, timeout_seconds, session, connect, request, L"GET")) {
+    if (!create_request(parts, timeout_seconds, http_session, connect, request, L"GET")) {
         failed = true;
         return false;
     }
@@ -252,7 +270,7 @@ bool download_range(const UrlParts& parts,
         return false;
     }
 
-    FileHandle output{CreateFileW(part_path_for_index(part.index).c_str(), GENERIC_WRITE, 0, nullptr,
+    FileHandle output{CreateFileW(part_path_for_index(download_session, part.index).c_str(), GENERIC_WRITE, 0, nullptr,
                                   CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)};
     if (output.value == INVALID_HANDLE_VALUE) {
         failed = true;
@@ -298,6 +316,7 @@ bool download_range(const UrlParts& parts,
         failed = true;
         return false;
     }
+    ++completed_parts;
     return true;
 }
 
@@ -394,10 +413,12 @@ bool download_file_multithreaded(const UrlParts& parts,
         return false;
     }
 
-    cleanup_parts(download_parts);
+    DownloadSession session = create_download_session();
+    cleanup_parts(session, download_parts);
     DeleteFileW(output_path.c_str());
 
     std::atomic<unsigned long long> downloaded{0};
+    std::atomic<int> completed_parts{0};
     std::atomic<bool> failed{false};
     std::vector<std::thread> threads;
     threads.reserve(download_parts.size());
@@ -405,33 +426,14 @@ bool download_file_multithreaded(const UrlParts& parts,
     ui.set_status(L"正在多线程下载...");
     for (const auto& part : download_parts) {
         threads.emplace_back([&, part]() {
-            download_range(parts, part, timeout_seconds, downloaded, failed);
+            download_range(parts, session, part, timeout_seconds, downloaded, completed_parts, failed);
         });
     }
 
-    while (!failed.load() && !ui.cancelled()) {
-        bool all_done = true;
-        for (auto& thread : threads) {
-            if (thread.joinable()) {
-                all_done = false;
-                break;
-            }
-        }
+    while (!failed.load() && !ui.cancelled() &&
+           completed_parts.load() < static_cast<int>(download_parts.size())) {
         ui.set_progress(static_cast<int>((downloaded.load() * 100) / total_size));
         Sleep(100);
-
-        all_done = true;
-        for (auto& thread : threads) {
-            if (thread.joinable()) {
-                DWORD result = WaitForSingleObject(reinterpret_cast<HANDLE>(thread.native_handle()), 0);
-                if (result == WAIT_TIMEOUT) {
-                    all_done = false;
-                }
-            }
-        }
-        if (all_done) {
-            break;
-        }
     }
 
     if (ui.cancelled()) {
@@ -445,20 +447,20 @@ bool download_file_multithreaded(const UrlParts& parts,
     }
 
     if (failed.load()) {
-        cleanup_parts(download_parts);
+        cleanup_parts(session, download_parts);
         log_line(L"多线程下载失败");
         return false;
     }
 
     ui.set_status(L"正在合并分片...");
-    if (!merge_parts(download_parts, output_path)) {
-        cleanup_parts(download_parts);
+    if (!merge_parts(session, download_parts, output_path)) {
+        cleanup_parts(session, download_parts);
         DeleteFileW(output_path.c_str());
         log_line(L"分片合并失败");
         return false;
     }
 
-    cleanup_parts(download_parts);
+    cleanup_parts(session, download_parts);
     ui.set_progress(100);
     log_line(L"多线程下载完成");
     return true;

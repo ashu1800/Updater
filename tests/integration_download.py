@@ -13,6 +13,7 @@ import urllib.parse
 class RangeHandler(http.server.BaseHTTPRequestHandler):
     payload = b""
     support_range = True
+    omit_content_range = False
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -32,7 +33,8 @@ class RangeHandler(http.server.BaseHTTPRequestHandler):
             body = self.payload[start : end + 1]
             self.send_response(206)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Content-Range", f"bytes {start}-{end}/{len(self.payload)}")
+            if not self.omit_content_range:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{len(self.payload)}")
             self.end_headers()
             self.wfile.write(body)
             return
@@ -46,19 +48,20 @@ class RangeHandler(http.server.BaseHTTPRequestHandler):
         return
 
 
-def run_server(payload, support_range):
+def run_server(payload, support_range, omit_content_range=False):
     handler = type("Handler", (RangeHandler,), {})
     handler.payload = payload
     handler.support_range = support_range
-    server = socketserver.TCPServer(("127.0.0.1", 0), handler)
+    handler.omit_content_range = omit_content_range
+    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server
 
 
-def run_case(updater, support_range):
+def run_case(updater, support_range, omit_content_range=False):
     payload = (b"0123456789abcdef" * 320 * 1024) + b"tail"
-    server = run_server(payload, support_range)
+    server = run_server(payload, support_range, omit_content_range)
     try:
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = pathlib.Path(temp_dir)
@@ -104,6 +107,7 @@ def main():
     updater = pathlib.Path(sys.argv[1])
     run_case(updater, support_range=True)
     run_case(updater, support_range=False)
+    run_case(updater, support_range=True, omit_content_range=True)
     return 0
 
 

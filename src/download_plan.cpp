@@ -32,3 +32,16 @@ std::vector<DownloadPart> split_download_parts(std::uint64_t total_size, int max
     }
     return parts;
 }
+
+std::wstring build_part_path(const std::wstring& directory, const std::wstring& session_id, int index) {
+    std::wstring result = directory;
+    if (!result.empty() && result.back() != L'\\' && result.back() != L'/') {
+        result += L"\\";
+    }
+    result += L"part-";
+    result += session_id;
+    result += L"-";
+    result += std::to_wstring(index);
+    result += L".tmp";
+    return result;
+}

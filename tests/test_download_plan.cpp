@@ -26,3 +26,12 @@ TEST(download_strategy_uses_single_thread_without_range_support) {
 TEST(download_strategy_uses_multithread_for_large_range_supported_files) {
     ASSERT_TRUE(should_use_multithreaded_download(true, 4ull * 1024ull * 1024ull));
 }
+
+TEST(part_paths_include_session_id_to_avoid_cross_instance_collisions) {
+    auto first = build_part_path(L"C:\\Temp\\Updater", L"session-a", 0);
+    auto second = build_part_path(L"C:\\Temp\\Updater", L"session-b", 0);
+
+    ASSERT_TRUE(first != second);
+    ASSERT_TRUE(first.find(L"session-a") != std::wstring::npos);
+    ASSERT_TRUE(second.find(L"session-b") != std::wstring::npos);
+}
