@@ -363,6 +363,27 @@ void stop_gdiplus() {
     }
 }
 
+POINT centered_window_position(const SIZE& window_size) {
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    HMONITOR monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    RECT work_area{};
+    if (monitor && GetMonitorInfoW(monitor, &info)) {
+        work_area = info.rcWork;
+    } else {
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work_area, 0);
+    }
+
+    int width = work_area.right - work_area.left;
+    int height = work_area.bottom - work_area.top;
+    POINT position{};
+    position.x = work_area.left + (width - window_size.cx) / 2;
+    position.y = work_area.top + (height - window_size.cy) / 2;
+    return position;
+}
+
 }  // namespace
 
 ProgressUi::ProgressUi(const std::wstring& title) : title_(title) {}
@@ -387,8 +408,9 @@ bool ProgressUi::create() {
     RegisterClassW(&window_class);
 
     SIZE window_size = updater_window_size_for_client();
+    POINT position = centered_window_position(window_size);
     window_ = CreateWindowExW(WS_EX_APPWINDOW, WindowClassName, title_.c_str(), WS_POPUP,
-                              CW_USEDEFAULT, CW_USEDEFAULT, window_size.cx, window_size.cy,
+                              position.x, position.y, window_size.cx, window_size.cy,
                               nullptr, nullptr, GetModuleHandleW(nullptr), this);
     if (!window_) {
         stop_gdiplus();

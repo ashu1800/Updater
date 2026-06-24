@@ -27,6 +27,7 @@ struct UpdaterOptions {
     std::wstring title = L"正在更新";
     int timeout_seconds = 120;
     bool elevated_child = false;
+    bool help = false;
 };
 
 struct ParseResult {
@@ -38,3 +39,4 @@ struct ParseResult {
 
 ParseResult parse_arguments(int argc, wchar_t** argv);
 std::wstring build_argument_string(const UpdaterOptions& options, bool elevated_child);
+std::wstring help_text();

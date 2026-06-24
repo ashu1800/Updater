@@ -60,6 +60,12 @@ ParseResult parse_arguments(int argc, wchar_t** argv) {
 
     for (int index = 1; index < argc; ++index) {
         std::wstring name = argv[index] ? argv[index] : L"";
+        if (name == L"--help" || name == L"-h" || name == L"/?") {
+            result.options.help = true;
+            result.ok = true;
+            result.exit_code = ExitCode::Success;
+            return result;
+        }
         if (name == L"--elevated-child") {
             result.options.elevated_child = true;
             continue;
@@ -155,4 +161,35 @@ std::wstring build_argument_string(const UpdaterOptions& options, bool elevated_
         value.erase(value.begin());
     }
     return value;
+}
+
+std::wstring help_text() {
+    return LR"(轻量 Windows 自动更新器
+
+用法:
+  updater.exe --url <download_url> (--sha256 <hex> | --md5 <hex>) --target <path> [options]
+
+必填参数:
+  --url <download_url>   新版本 exe 的 HTTP/HTTPS 直链。
+  --target <path>        目标路径。目录部分会被保留；若响应头或 URL 可解析文件名，
+                         最终落盘文件名会使用下载文件名，否则使用此路径自带文件名。
+  --sha256 <hex>         期望 SHA256，64 位十六进制。与 --md5 至少提供一个。
+  --md5 <hex>            期望 MD5，32 位十六进制。与 --sha256 至少提供一个。
+
+可选参数:
+  --launch <path>        更新成功后启动的程序，默认等于最终目标路径。
+  --args <text>          更新成功后传给启动程序的参数。
+  --title <text>         更新窗口标题，默认“正在更新”。
+  --timeout <seconds>    下载超时时间，默认 120，范围 1-3600。
+  --help, -h, /?         显示此帮助并退出。
+
+退出码:
+  0  成功
+  10 参数错误
+  20 下载失败
+  30 校验失败
+  40 目标占用
+  50 替换失败
+  60 启动失败
+)";
 }

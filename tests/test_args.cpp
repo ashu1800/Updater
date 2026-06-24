@@ -65,6 +65,30 @@ TEST(parse_accepts_missing_target_file) {
     ASSERT_EQ(std::wstring(L"missing-target.exe"), result.options.launch);
 }
 
+TEST(parse_accepts_help_without_required_arguments) {
+    const wchar_t* argv[] = {
+        L"updater.exe",
+        L"--help"
+    };
+    auto result = parse_arguments(2, const_cast<wchar_t**>(argv));
+    ASSERT_TRUE(result.ok);
+    ASSERT_TRUE(result.options.help);
+    ASSERT_EQ(ExitCode::Success, result.exit_code);
+}
+
+TEST(help_text_documents_supported_arguments) {
+    auto text = help_text();
+    ASSERT_TRUE(text.find(L"--url <download_url>") != std::wstring::npos);
+    ASSERT_TRUE(text.find(L"--sha256 <hex>") != std::wstring::npos);
+    ASSERT_TRUE(text.find(L"--md5 <hex>") != std::wstring::npos);
+    ASSERT_TRUE(text.find(L"--target <path>") != std::wstring::npos);
+    ASSERT_TRUE(text.find(L"--launch <path>") != std::wstring::npos);
+    ASSERT_TRUE(text.find(L"--args <text>") != std::wstring::npos);
+    ASSERT_TRUE(text.find(L"--title <text>") != std::wstring::npos);
+    ASSERT_TRUE(text.find(L"--timeout <seconds>") != std::wstring::npos);
+    ASSERT_TRUE(text.find(L"--help") != std::wstring::npos);
+}
+
 TEST(parse_accepts_required_arguments) {
     {
         std::ofstream file("target_arg_test.exe", std::ios::binary);

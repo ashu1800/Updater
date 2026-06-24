@@ -30,6 +30,44 @@ bool abort_if_cancelled(ProgressUi& ui, const std::wstring& download_path) {
     return true;
 }
 
+void show_help(const std::wstring& text) {
+    HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (output && output != INVALID_HANDLE_VALUE) {
+        DWORD written = 0;
+        DWORD mode = 0;
+        if (GetConsoleMode(output, &mode)) {
+            WriteConsoleW(output, text.c_str(), static_cast<DWORD>(text.size()), &written, nullptr);
+            WriteConsoleW(output, L"\r\n", 2, &written, nullptr);
+            return;
+        }
+
+        int needed = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()),
+                                         nullptr, 0, nullptr, nullptr);
+        if (needed > 0) {
+            std::string utf8(static_cast<size_t>(needed), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()),
+                                utf8.data(), needed, nullptr, nullptr);
+            WriteFile(output, utf8.data(), static_cast<DWORD>(utf8.size()), &written, nullptr);
+            WriteFile(output, "\r\n", 2, &written, nullptr);
+            return;
+        }
+    }
+
+    if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+        output = GetStdHandle(STD_OUTPUT_HANDLE);
+        if (output && output != INVALID_HANDLE_VALUE) {
+            DWORD written = 0;
+            WriteConsoleW(output, text.c_str(), static_cast<DWORD>(text.size()), &written, nullptr);
+            WriteConsoleW(output, L"\r\n", 2, &written, nullptr);
+            FreeConsole();
+            return;
+        }
+        FreeConsole();
+        return;
+    }
+    MessageBoxW(nullptr, text.c_str(), L"更新器帮助", MB_ICONINFORMATION);
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
@@ -43,6 +81,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     LocalFree(argv);
 
     bool no_ui = test_no_ui_enabled();
+
+    if (parsed.options.help) {
+        show_help(help_text());
+        return static_cast<int>(ExitCode::Success);
+    }
 
     if (!parsed.ok) {
         log_line(L"参数错误：" + parsed.error);
