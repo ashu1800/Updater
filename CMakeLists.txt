@@ -18,7 +18,7 @@ add_library(updater_core
 
 target_include_directories(updater_core PUBLIC src)
 target_compile_definitions(updater_core PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(updater_core PRIVATE bcrypt user32 gdi32)
+target_link_libraries(updater_core PRIVATE bcrypt user32 gdi32 gdiplus)
 
 add_executable(updater WIN32
     src/download.cpp

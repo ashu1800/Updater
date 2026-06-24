@@ -32,10 +32,6 @@ private:
     std::wstring file_size_ = L"未知";
     std::wstring speed_text_ = L"--";
     HWND window_ = nullptr;
-    HFONT title_font_ = nullptr;
-    HFONT body_font_ = nullptr;
-    HFONT hero_font_ = nullptr;
-    HFONT number_font_ = nullptr;
     ULONGLONG download_started_at_ = 0;
     ULONGLONG last_repaint_at_ = 0;
     std::uint64_t downloaded_bytes_ = 0;

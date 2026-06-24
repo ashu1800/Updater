@@ -4,20 +4,61 @@
 #include "ui_layout.h"
 
 #include <algorithm>
+#include <objidl.h>
+#include <propidl.h>
+#include <gdiplus.h>
 #include <windowsx.h>
 
 namespace {
 
+using Gdiplus::Color;
+using Gdiplus::Font;
+using Gdiplus::FontFamily;
+using Gdiplus::FontStyleBold;
+using Gdiplus::FontStyleBoldItalic;
+using Gdiplus::FontStyleRegular;
+using Gdiplus::Graphics;
+using Gdiplus::GraphicsPath;
+using Gdiplus::LinearGradientBrush;
+using Gdiplus::Pen;
+using Gdiplus::PointF;
+using Gdiplus::Rect;
+using Gdiplus::RectF;
+using Gdiplus::SmoothingModeAntiAlias;
+using Gdiplus::SolidBrush;
+using Gdiplus::StringAlignmentCenter;
+using Gdiplus::StringAlignmentNear;
+using Gdiplus::StringAlignment;
+using Gdiplus::StringFormat;
+using Gdiplus::TextRenderingHintClearTypeGridFit;
+using Gdiplus::UnitPixel;
+
 constexpr wchar_t WindowClassName[] = L"LightweightUpdaterWindow";
 constexpr ULONGLONG RepaintIntervalMs = 100;
 
-constexpr COLORREF ColorText = RGB(236, 246, 255);
-constexpr COLORREF ColorMuted = RGB(151, 176, 230);
-constexpr COLORREF ColorBlue = RGB(27, 105, 255);
-constexpr COLORREF ColorCyan = RGB(54, 226, 255);
-constexpr COLORREF ColorViolet = RGB(113, 91, 255);
-constexpr COLORREF ColorDanger = RGB(255, 97, 82);
-constexpr int AntialiasScale = 2;
+Color argb(BYTE alpha, BYTE red, BYTE green, BYTE blue) {
+    return Color(alpha, red, green, blue);
+}
+
+Color text_color() {
+    return argb(255, 236, 246, 255);
+}
+
+Color muted_color() {
+    return argb(255, 151, 176, 230);
+}
+
+Color blue_color() {
+    return argb(255, 27, 105, 255);
+}
+
+Color cyan_color() {
+    return argb(255, 54, 226, 255);
+}
+
+Color danger_color() {
+    return argb(255, 255, 97, 82);
+}
 
 int percentage_from_bytes(std::uint64_t downloaded, std::uint64_t total_size) {
     if (total_size == 0) {
@@ -31,239 +72,251 @@ int percentage_from_bytes(std::uint64_t downloaded, std::uint64_t total_size) {
     return std::clamp(percent, 0, 100);
 }
 
-COLORREF blend(COLORREF from, COLORREF to, int amount, int total) {
-    int red = GetRValue(from) + (GetRValue(to) - GetRValue(from)) * amount / total;
-    int green = GetGValue(from) + (GetGValue(to) - GetGValue(from)) * amount / total;
-    int blue = GetBValue(from) + (GetBValue(to) - GetBValue(from)) * amount / total;
-    return RGB(red, green, blue);
+RectF rectf(float left, float top, float right, float bottom) {
+    return RectF(left, top, right - left, bottom - top);
 }
 
-HFONT create_ui_font(int point_size, int weight, bool italic = false) {
-    HDC screen = GetDC(nullptr);
-    int height = -MulDiv(point_size, GetDeviceCaps(screen, LOGPIXELSY), 72);
-    ReleaseDC(nullptr, screen);
-    return CreateFontW(height, 0, 0, 0, weight, italic, FALSE, FALSE, DEFAULT_CHARSET,
-                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                       DEFAULT_PITCH | FF_DONTCARE, L"Microsoft YaHei UI");
+RectF rectf(const RECT& rect) {
+    return rectf(static_cast<float>(rect.left),
+                 static_cast<float>(rect.top),
+                 static_cast<float>(rect.right),
+                 static_cast<float>(rect.bottom));
 }
 
-void fill_rect(HDC dc, const RECT& rect, COLORREF color) {
-    HBRUSH brush = CreateSolidBrush(color);
-    FillRect(dc, &rect, brush);
-    DeleteObject(brush);
+void add_rounded_rect(GraphicsPath& path, const RectF& rect, float radius) {
+    float diameter = radius * 2.0f;
+    path.AddArc(rect.X, rect.Y, diameter, diameter, 180.0f, 90.0f);
+    path.AddArc(rect.X + rect.Width - diameter, rect.Y, diameter, diameter, 270.0f, 90.0f);
+    path.AddArc(rect.X + rect.Width - diameter, rect.Y + rect.Height - diameter, diameter, diameter, 0.0f, 90.0f);
+    path.AddArc(rect.X, rect.Y + rect.Height - diameter, diameter, diameter, 90.0f, 90.0f);
+    path.CloseFigure();
 }
 
-void fill_vertical_gradient(HDC dc, const RECT& rect, COLORREF top, COLORREF bottom) {
-    int height = std::max(1, static_cast<int>(rect.bottom - rect.top));
-    for (int y = 0; y < height; ++y) {
-        RECT line{rect.left, rect.top + y, rect.right, rect.top + y + 1};
-        fill_rect(dc, line, blend(top, bottom, y, height));
-    }
+void fill_round_rect(Graphics& graphics, const RectF& rect, float radius, const Color& fill, const Color& border) {
+    GraphicsPath path;
+    add_rounded_rect(path, rect, radius);
+    SolidBrush brush(fill);
+    Pen pen(border, 1.0f);
+    graphics.FillPath(&brush, &path);
+    graphics.DrawPath(&pen, &path);
 }
 
-void fill_horizontal_gradient(HDC dc, const RECT& rect, COLORREF left, COLORREF right) {
-    int width = std::max(1, static_cast<int>(rect.right - rect.left));
-    for (int x = 0; x < width; ++x) {
-        RECT line{rect.left + x, rect.top, rect.left + x + 1, rect.bottom};
-        fill_rect(dc, line, blend(left, right, x, width));
-    }
+void stroke_round_rect(Graphics& graphics, const RectF& rect, float radius, const Color& border, float width) {
+    GraphicsPath path;
+    add_rounded_rect(path, rect, radius);
+    Pen pen(border, width);
+    graphics.DrawPath(&pen, &path);
 }
 
-void draw_round_rect(HDC dc, const RECT& rect, COLORREF fill, COLORREF border, int radius) {
-    HBRUSH brush = CreateSolidBrush(fill);
-    HPEN pen = CreatePen(PS_SOLID, 1, border);
-    HGDIOBJ old_brush = SelectObject(dc, brush);
-    HGDIOBJ old_pen = SelectObject(dc, pen);
-    RoundRect(dc, rect.left, rect.top, rect.right, rect.bottom, radius, radius);
-    SelectObject(dc, old_pen);
-    SelectObject(dc, old_brush);
-    DeleteObject(pen);
-    DeleteObject(brush);
+void draw_line(Graphics& graphics, float x1, float y1, float x2, float y2, const Color& color, float width = 1.0f) {
+    Pen pen(color, width);
+    graphics.DrawLine(&pen, x1, y1, x2, y2);
 }
 
-void draw_round_rect_outline(HDC dc, const RECT& rect, COLORREF border, int radius, int width) {
-    HBRUSH brush = static_cast<HBRUSH>(GetStockObject(NULL_BRUSH));
-    HPEN pen = CreatePen(PS_SOLID, width, border);
-    HGDIOBJ old_brush = SelectObject(dc, brush);
-    HGDIOBJ old_pen = SelectObject(dc, pen);
-    RoundRect(dc, rect.left, rect.top, rect.right, rect.bottom, radius, radius);
-    SelectObject(dc, old_pen);
-    SelectObject(dc, old_brush);
-    DeleteObject(pen);
-}
-
-void draw_line(HDC dc, int x1, int y1, int x2, int y2, COLORREF color, int width = 1) {
-    HPEN pen = CreatePen(PS_SOLID, width, color);
-    HGDIOBJ old_pen = SelectObject(dc, pen);
-    MoveToEx(dc, x1, y1, nullptr);
-    LineTo(dc, x2, y2);
-    SelectObject(dc, old_pen);
-    DeleteObject(pen);
-}
-
-void draw_text(HDC dc,
+void draw_text(Graphics& graphics,
                const std::wstring& text,
-               RECT rect,
-               HFONT font,
-               COLORREF color,
-               UINT format) {
-    HGDIOBJ old_font = font ? SelectObject(dc, font) : nullptr;
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, color);
-    DrawTextW(dc, text.c_str(), -1, &rect, format);
-    if (old_font) {
-        SelectObject(dc, old_font);
+               const RectF& rect,
+               Font& font,
+               const Color& color,
+               StringAlignment horizontal,
+               StringAlignment vertical = StringAlignmentNear,
+               bool ellipsis = false) {
+    StringFormat format;
+    format.SetAlignment(horizontal);
+    format.SetLineAlignment(vertical);
+    format.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
+    if (ellipsis) {
+        format.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
     }
+    SolidBrush brush(color);
+    graphics.DrawString(text.c_str(), -1, &font, rect, &format, &brush);
 }
 
-void draw_glow_circle(HDC dc, int center_x, int center_y, int radius, COLORREF color) {
+void draw_text_shadow(Graphics& graphics,
+                      const std::wstring& text,
+                      const RectF& rect,
+                      Font& font,
+                      const Color& color,
+                      StringAlignment horizontal,
+                      StringAlignment vertical = StringAlignmentNear,
+                      bool ellipsis = false) {
+    RectF shadow = rect;
+    shadow.X += 1.0f;
+    shadow.Y += 2.0f;
+    draw_text(graphics, text, shadow, font, argb(180, 0, 3, 18), horizontal, vertical, ellipsis);
+    draw_text(graphics, text, rect, font, color, horizontal, vertical, ellipsis);
+}
+
+void draw_glow_circle(Graphics& graphics, float center_x, float center_y, float radius, const Color& color, BYTE alpha = 90) {
     for (int step = 4; step >= 1; --step) {
-        int current = radius * step / 4;
-        COLORREF glow = blend(RGB(2, 7, 24), color, step, 8);
-        HBRUSH brush = CreateSolidBrush(glow);
-        HPEN pen = CreatePen(PS_SOLID, 1, glow);
-        HGDIOBJ old_brush = SelectObject(dc, brush);
-        HGDIOBJ old_pen = SelectObject(dc, pen);
-        Ellipse(dc, center_x - current, center_y - current, center_x + current, center_y + current);
-        SelectObject(dc, old_pen);
-        SelectObject(dc, old_brush);
-        DeleteObject(pen);
-        DeleteObject(brush);
+        float current = radius * static_cast<float>(step) / 4.0f;
+        BYTE current_alpha = static_cast<BYTE>(alpha / (5 - step));
+        SolidBrush brush(argb(current_alpha, color.GetR(), color.GetG(), color.GetB()));
+        graphics.FillEllipse(&brush, center_x - current, center_y - current, current * 2.0f, current * 2.0f);
     }
 }
 
-void draw_polyline(HDC dc, const POINT* points, int count, COLORREF color, int width = 1) {
-    HPEN pen = CreatePen(PS_SOLID, width, color);
-    HGDIOBJ old_pen = SelectObject(dc, pen);
-    Polyline(dc, points, count);
-    SelectObject(dc, old_pen);
-    DeleteObject(pen);
+void draw_arrow_icon(Graphics& graphics, float x, float y, float size, const Color& color, float width) {
+    Pen pen(color, width);
+    pen.SetStartCap(Gdiplus::LineCapRound);
+    pen.SetEndCap(Gdiplus::LineCapRound);
+    graphics.DrawLine(&pen, x, y + size, x, y + size * 0.25f);
+    graphics.DrawLine(&pen, x, y + size * 0.25f, x - size * 0.34f, y + size * 0.52f);
+    graphics.DrawLine(&pen, x, y + size * 0.25f, x + size * 0.34f, y + size * 0.52f);
 }
 
-void draw_arrow_icon(HDC dc, int x, int y, int size, COLORREF color, int width) {
-    draw_line(dc, x, y + size, x, y + size / 4, color, width);
-    draw_line(dc, x, y + size / 4, x - size / 3, y + size / 2, color, width);
-    draw_line(dc, x, y + size / 4, x + size / 3, y + size / 2, color, width);
-}
+void draw_background(Graphics& graphics) {
+    Rect full(0, 0, UpdaterClientWidth, UpdaterClientHeight);
+    LinearGradientBrush background(full, argb(255, 2, 7, 24), argb(255, 3, 14, 44), Gdiplus::LinearGradientModeVertical);
+    graphics.FillRectangle(&background, full);
 
-void draw_particles(HDC dc) {
-    constexpr POINT points[] = {
+    Rect top(0, 0, UpdaterClientWidth, 212);
+    LinearGradientBrush top_brush(top, argb(235, 4, 12, 38), argb(235, 0, 19, 58), Gdiplus::LinearGradientModeHorizontal);
+    graphics.FillRectangle(&top_brush, top);
+
+    Rect lower(0, 210, UpdaterClientWidth, UpdaterClientHeight - 210);
+    LinearGradientBrush lower_brush(lower, argb(240, 4, 13, 43), argb(255, 2, 7, 24), Gdiplus::LinearGradientModeVertical);
+    graphics.FillRectangle(&lower_brush, lower);
+
+    draw_glow_circle(graphics, 360, 478, 132, blue_color(), 90);
+    draw_glow_circle(graphics, 575, 205, 118, cyan_color(), 78);
+
+    for (int offset = 0; offset < 3; ++offset) {
+        draw_line(graphics, 255, 71 + offset, 371, 132 + offset, argb(160, 20, 78, 185), 3.0f);
+        draw_line(graphics, 300, 81 + offset, 417, 151 + offset, argb(150, 82, 47, 178), 2.0f);
+    }
+
+    constexpr POINT particles[] = {
         {486, 42}, {430, 74}, {455, 82}, {512, 114}, {590, 72},
         {598, 70}, {646, 138}, {430, 185}, {526, 156}, {622, 188}
     };
-    for (const POINT& point : points) {
-        draw_glow_circle(dc, point.x, point.y, 2, ColorCyan);
+    for (const POINT& particle : particles) {
+        draw_glow_circle(graphics, static_cast<float>(particle.x), static_cast<float>(particle.y), 3.0f, cyan_color(), 120);
     }
     for (int x = 430; x <= 622; x += 32) {
-        int top = 72 + (x % 5) * 18;
-        int bottom = 168 + (x % 7) * 8;
-        draw_line(dc, x, top, x, bottom, RGB(12, 62, 145));
-        draw_glow_circle(dc, x, top, 3, ColorBlue);
+        int top_y = 72 + (x % 5) * 18;
+        int bottom_y = 168 + (x % 7) * 8;
+        draw_line(graphics, static_cast<float>(x), static_cast<float>(top_y),
+                  static_cast<float>(x), static_cast<float>(bottom_y), argb(90, 12, 62, 145));
+        draw_glow_circle(graphics, static_cast<float>(x), static_cast<float>(top_y), 4.0f, blue_color(), 100);
     }
 }
 
-void draw_background(HDC dc) {
-    RECT full{0, 0, UpdaterClientWidth, UpdaterClientHeight};
-    fill_vertical_gradient(dc, full, RGB(2, 7, 24), RGB(3, 14, 44));
-    RECT top_glow{0, 0, UpdaterClientWidth, 212};
-    fill_horizontal_gradient(dc, top_glow, RGB(4, 12, 38), RGB(0, 19, 58));
-    RECT lower_band{0, 210, UpdaterClientWidth, UpdaterClientHeight};
-    fill_vertical_gradient(dc, lower_band, RGB(4, 13, 43), RGB(2, 7, 24));
-    for (int offset = 0; offset < 3; ++offset) {
-        draw_line(dc, 255, 71 + offset, 371, 132 + offset, RGB(20, 78, 185), 3);
-        draw_line(dc, 300, 81 + offset, 417, 151 + offset, RGB(82, 47, 178), 2);
+void draw_title_icon(Graphics& graphics) {
+    fill_round_rect(graphics, rectf(80, 78, 122, 120), 14.0f, argb(160, 4, 22, 66), argb(120, 9, 35, 110));
+    fill_round_rect(graphics, rectf(78, 76, 120, 118), 14.0f, argb(255, 14, 64, 160), argb(255, 49, 128, 255));
+    fill_round_rect(graphics, rectf(84, 82, 114, 112), 11.0f, argb(255, 8, 37, 106), argb(255, 27, 101, 230));
+    draw_glow_circle(graphics, 99, 97, 16.0f, blue_color(), 115);
+    draw_arrow_icon(graphics, 99, 88, 18.0f, argb(255, 143, 245, 255), 4.0f);
+}
+
+void draw_cube(Graphics& graphics) {
+    draw_glow_circle(graphics, 560, 202, 92.0f, argb(255, 42, 212, 228), 82);
+    draw_glow_circle(graphics, 560, 202, 58.0f, blue_color(), 82);
+
+    PointF front[] = {
+        {512, 122}, {588, 92}, {632, 134}, {620, 216}, {544, 238}, {494, 192}, {512, 122}
+    };
+    PointF back[] = {
+        {552, 106}, {617, 132}, {604, 202}, {544, 238}, {620, 216}, {632, 134}
+    };
+    Pen front_pen(argb(235, 94, 231, 255), 2.0f);
+    Pen back_pen(argb(170, 31, 129, 255), 1.2f);
+    graphics.DrawLines(&front_pen, front, 7);
+    graphics.DrawLines(&back_pen, back, 6);
+    draw_line(graphics, 512, 122, 552, 106, argb(210, 51, 183, 255), 1.5f);
+    draw_line(graphics, 588, 92, 617, 132, argb(210, 51, 183, 255), 1.5f);
+    draw_line(graphics, 494, 192, 604, 202, argb(190, 28, 118, 255), 1.5f);
+    draw_arrow_icon(graphics, 560, 136, 52.0f, argb(255, 240, 253, 255), 9.0f);
+
+    Pen orbit(argb(210, 24, 108, 245), 2.0f);
+    graphics.DrawArc(&orbit, 432, 146, 272, 106, 190.0f, 300.0f);
+    graphics.DrawArc(&orbit, 420, 170, 260, 116, 12.0f, 300.0f);
+    draw_glow_circle(graphics, 458, 226, 7.0f, cyan_color(), 120);
+    draw_glow_circle(graphics, 660, 180, 5.0f, blue_color(), 120);
+}
+
+void draw_file_icon(Graphics& graphics) {
+    RectF icon = rectf(90, 286, 130, 326);
+    fill_round_rect(graphics, icon, 8.0f, argb(255, 21, 82, 195), argb(255, 75, 155, 255));
+    LinearGradientBrush shine(rectf(92, 288, 128, 304), argb(170, 68, 145, 255), argb(0, 21, 82, 195), Gdiplus::LinearGradientModeVertical);
+    graphics.FillRectangle(&shine, rectf(92, 288, 128, 304));
+    PointF fold[] = {{118, 286}, {130, 298}, {118, 298}};
+    SolidBrush fold_brush(argb(255, 93, 185, 255));
+    graphics.FillPolygon(&fold_brush, fold, 3);
+    draw_arrow_icon(graphics, 110, 299, 15.0f, argb(255, 245, 253, 255), 3.0f);
+}
+
+void draw_small_speed_icon(Graphics& graphics) {
+    draw_glow_circle(graphics, 96, 408, 14.0f, blue_color(), 95);
+    stroke_round_rect(graphics, rectf(86, 398, 106, 418), 8.0f, argb(210, 28, 110, 245), 2.0f);
+    Pen dot_pen(argb(220, 54, 226, 255), 2.0f);
+    graphics.DrawEllipse(&dot_pen, 92, 404, 8, 8);
+}
+
+void draw_small_file_size_icon(Graphics& graphics) {
+    RectF icon = rectf(324, 396, 348, 424);
+    fill_round_rect(graphics, icon, 4.0f, argb(255, 8, 45, 124), blue_color());
+    LinearGradientBrush top(rectf(327, 399, 345, 407), argb(190, 21, 95, 210), argb(30, 35, 145, 255), Gdiplus::LinearGradientModeHorizontal);
+    graphics.FillRectangle(&top, rectf(327, 399, 345, 407));
+    draw_line(graphics, 330, 415, 342, 415, cyan_color(), 2.0f);
+}
+
+void draw_progress_bar(Graphics& graphics, int percent, Font& font) {
+    RECT raw = progress_rect();
+    RectF track = rectf(raw);
+    fill_round_rect(graphics, rectf(track.X + 1.0f, track.Y + 2.0f, track.X + track.Width + 1.0f, track.Y + track.Height + 2.0f),
+                    12.0f, argb(140, 6, 11, 32), argb(0, 6, 11, 32));
+    fill_round_rect(graphics, track, 12.0f, argb(255, 38, 51, 92), argb(255, 28, 41, 78));
+
+    GraphicsPath clip_path;
+    add_rounded_rect(clip_path, track, 12.0f);
+    Gdiplus::Region old_clip;
+    graphics.GetClip(&old_clip);
+    graphics.SetClip(&clip_path);
+    LinearGradientBrush track_highlight(rectf(track.X + 8.0f, track.Y + 3.0f, track.X + track.Width - 8.0f, track.Y + 9.0f),
+                                        argb(100, 82, 100, 154), argb(12, 82, 100, 154),
+                                        Gdiplus::LinearGradientModeVertical);
+    graphics.FillRectangle(&track_highlight, rectf(track.X + 8.0f, track.Y + 3.0f, track.X + track.Width - 8.0f, track.Y + 9.0f));
+    graphics.SetClip(&old_clip, Gdiplus::CombineModeReplace);
+
+    float fill_width = track.Width * static_cast<float>(std::clamp(percent, 0, 100)) / 100.0f;
+    if (fill_width > 0.0f) {
+        RectF fill(track.X, track.Y, fill_width, track.Height);
+        GraphicsPath fill_clip;
+        add_rounded_rect(fill_clip, track, 12.0f);
+        graphics.GetClip(&old_clip);
+        graphics.SetClip(&fill_clip);
+        LinearGradientBrush fill_brush(fill, argb(255, 32, 142, 255), argb(255, 54, 226, 255), Gdiplus::LinearGradientModeHorizontal);
+        graphics.FillRectangle(&fill_brush, fill);
+        LinearGradientBrush highlight(rectf(fill.X + 7.0f, fill.Y + 3.0f, fill.X + std::max(8.0f, fill.Width - 7.0f), fill.Y + 9.0f),
+                                      argb(170, 138, 244, 255), argb(60, 68, 227, 255), Gdiplus::LinearGradientModeHorizontal);
+        graphics.FillRectangle(&highlight, rectf(fill.X + 7.0f, fill.Y + 3.0f, fill.X + std::max(8.0f, fill.Width - 7.0f), fill.Y + 9.0f));
+        graphics.SetClip(&old_clip, Gdiplus::CombineModeReplace);
+
+        float knob_x = std::clamp(track.X + fill_width, track.X + 12.0f, track.X + track.Width - 12.0f);
+        draw_glow_circle(graphics, knob_x, track.Y + track.Height / 2.0f, 18.0f, cyan_color(), 130);
+        SolidBrush knob(argb(255, 42, 203, 255));
+        graphics.FillEllipse(&knob, knob_x - 16.0f, track.Y - 3.0f, 32.0f, track.Height + 6.0f);
     }
-    draw_glow_circle(dc, 360, 478, 132, ColorBlue);
-    draw_particles(dc);
+
+    draw_text_shadow(graphics, std::to_wstring(percent) + L"%", track, font, argb(255, 255, 255, 255),
+                     StringAlignmentCenter, StringAlignmentCenter);
 }
 
-void draw_title_icon(HDC dc) {
-    RECT shadow{80, 78, 122, 120};
-    draw_round_rect(dc, shadow, RGB(4, 22, 66), RGB(9, 35, 110), 18);
-    RECT box{78, 76, 120, 118};
-    draw_round_rect(dc, box, RGB(14, 64, 160), RGB(49, 128, 255), 18);
-    RECT inner{84, 82, 114, 112};
-    draw_round_rect(dc, inner, RGB(8, 37, 106), RGB(27, 101, 230), 14);
-    draw_glow_circle(dc, 99, 97, 14, ColorBlue);
-    draw_arrow_icon(dc, 99, 88, 18, RGB(143, 245, 255), 4);
-}
-
-void draw_cube(HDC dc) {
-    POINT front[]{{512, 122}, {588, 92}, {632, 134}, {620, 216}, {544, 238}, {494, 192}, {512, 122}};
-    POINT back[]{{552, 106}, {617, 132}, {604, 202}, {544, 238}, {620, 216}, {632, 134}};
-    draw_glow_circle(dc, 560, 202, 92, RGB(42, 212, 228));
-    draw_glow_circle(dc, 560, 202, 58, ColorBlue);
-    draw_polyline(dc, front, 7, RGB(94, 231, 255), 2);
-    draw_polyline(dc, back, 6, RGB(31, 129, 255), 1);
-    draw_line(dc, 512, 122, 552, 106, RGB(51, 183, 255));
-    draw_line(dc, 588, 92, 617, 132, RGB(51, 183, 255));
-    draw_line(dc, 494, 192, 604, 202, RGB(28, 118, 255));
-    draw_arrow_icon(dc, 560, 136, 52, RGB(240, 253, 255), 9);
-    HPEN orbit_pen = CreatePen(PS_SOLID, 2, RGB(24, 108, 245));
-    HGDIOBJ old_pen = SelectObject(dc, orbit_pen);
-    Arc(dc, 432, 146, 704, 252, 704, 182, 430, 206);
-    Arc(dc, 420, 170, 680, 286, 420, 220, 670, 198);
-    SelectObject(dc, old_pen);
-    DeleteObject(orbit_pen);
-    draw_glow_circle(dc, 458, 226, 6, ColorCyan);
-    draw_glow_circle(dc, 660, 180, 5, ColorBlue);
-}
-
-void draw_file_icon(HDC dc) {
-    RECT icon{90, 286, 130, 326};
-    draw_round_rect(dc, icon, RGB(21, 82, 195), RGB(75, 155, 255), 9);
-    RECT shine{92, 288, 128, 304};
-    fill_vertical_gradient(dc, shine, RGB(42, 118, 230), RGB(21, 82, 195));
-    POINT fold[]{{118, 286}, {130, 298}, {118, 298}};
-    HBRUSH brush = CreateSolidBrush(RGB(93, 185, 255));
-    HPEN pen = CreatePen(PS_SOLID, 1, RGB(93, 185, 255));
-    HGDIOBJ old_brush = SelectObject(dc, brush);
-    HGDIOBJ old_pen = SelectObject(dc, pen);
-    Polygon(dc, fold, 3);
-    SelectObject(dc, old_pen);
-    SelectObject(dc, old_brush);
-    DeleteObject(pen);
-    DeleteObject(brush);
-    draw_arrow_icon(dc, 110, 299, 15, RGB(245, 253, 255), 3);
-}
-
-void draw_progress_bar(HDC dc, int percent, HFONT font) {
-    RECT track = progress_rect();
-    draw_round_rect(dc, track, RGB(38, 51, 92), RGB(28, 41, 78), 24);
-    RECT fill = track;
-    fill.right = fill.left + ((track.right - track.left) * std::clamp(percent, 0, 100)) / 100;
-    if (fill.right > fill.left) {
-        draw_round_rect(dc, fill, RGB(39, 165, 255), ColorCyan, 24);
-        RECT hot{std::max(fill.left, fill.right - 34), fill.top, fill.right, fill.bottom};
-        draw_round_rect(dc, hot, RGB(42, 204, 255), RGB(42, 204, 255), 24);
-        int knob_x = std::clamp(fill.right, track.left + 12, track.right - 12);
-        draw_glow_circle(dc, knob_x, (track.top + track.bottom) / 2, 18, ColorCyan);
-        HBRUSH knob_brush = CreateSolidBrush(RGB(42, 203, 255));
-        HPEN knob_pen = CreatePen(PS_SOLID, 1, RGB(42, 203, 255));
-        HGDIOBJ old_brush = SelectObject(dc, knob_brush);
-        HGDIOBJ old_pen = SelectObject(dc, knob_pen);
-        Ellipse(dc, knob_x - 16, track.top - 3, knob_x + 16, track.bottom + 3);
-        SelectObject(dc, old_pen);
-        SelectObject(dc, old_brush);
-        DeleteObject(knob_pen);
-        DeleteObject(knob_brush);
-    }
-    draw_text(dc, std::to_wstring(percent) + L"%", track, font, RGB(255, 255, 255),
-              DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-}
-
-void draw_cancel_button(HDC dc, const RECT& button, bool hovered, bool pressed, bool disabled, HFONT font) {
-    COLORREF border = disabled ? RGB(95, 67, 83) : (pressed ? RGB(255, 139, 122) : ColorDanger);
-    COLORREF fill = hovered && !disabled ? RGB(33, 24, 52) : RGB(13, 24, 55);
-    draw_round_rect(dc, button, fill, border, 26);
-    RECT inner{button.left + 1, button.top + 1, button.right - 1, button.bottom - 1};
-    draw_round_rect_outline(dc, inner, RGB(47, 58, 105), 24, 1);
-    int center_y = (button.top + button.bottom) / 2;
-    int icon_x = button.left + 26;
-    draw_line(dc, icon_x - 6, center_y - 6, icon_x + 6, center_y + 6, border, 2);
-    draw_line(dc, icon_x + 6, center_y - 6, icon_x - 6, center_y + 6, border, 2);
-    RECT text_rect{button.left + 44, button.top - 1, button.right - 12, button.bottom};
-    draw_text(dc, L"取消", text_rect, font, border, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+void draw_cancel_button(Graphics& graphics, const RECT& button_rect, bool hovered, bool pressed, bool disabled, Font& font) {
+    RectF button = rectf(button_rect);
+    Color border = disabled ? argb(255, 95, 67, 83) : (pressed ? argb(255, 255, 139, 122) : danger_color());
+    Color fill = hovered && !disabled ? argb(255, 33, 24, 52) : argb(255, 13, 24, 55);
+    fill_round_rect(graphics, button, 18.0f, fill, border);
+    stroke_round_rect(graphics, rectf(button.X + 1.0f, button.Y + 1.0f, button.X + button.Width - 1.0f, button.Y + button.Height - 1.0f),
+                      17.0f, argb(110, 47, 58, 105), 1.0f);
+    float center_y = button.Y + button.Height / 2.0f;
+    float icon_x = button.X + 26.0f;
+    draw_line(graphics, icon_x - 6.0f, center_y - 6.0f, icon_x + 6.0f, center_y + 6.0f, border, 2.0f);
+    draw_line(graphics, icon_x + 6.0f, center_y - 6.0f, icon_x - 6.0f, center_y + 6.0f, border, 2.0f);
+    draw_text(graphics, L"取消", rectf(button.X + 44.0f, button.Y - 1.0f, button.X + button.Width - 12.0f, button.Y + button.Height),
+              font, border, StringAlignmentNear, StringAlignmentCenter);
 }
 
 struct MemoryDc {
@@ -298,6 +351,33 @@ struct MemoryDc {
     }
 };
 
+ULONG_PTR gdiplus_token = 0;
+int gdiplus_ref_count = 0;
+
+bool start_gdiplus() {
+    if (gdiplus_ref_count++ > 0) {
+        return true;
+    }
+    Gdiplus::GdiplusStartupInput input;
+    if (Gdiplus::GdiplusStartup(&gdiplus_token, &input, nullptr) != Gdiplus::Ok) {
+        --gdiplus_ref_count;
+        gdiplus_token = 0;
+        return false;
+    }
+    return true;
+}
+
+void stop_gdiplus() {
+    if (gdiplus_ref_count <= 0) {
+        return;
+    }
+    --gdiplus_ref_count;
+    if (gdiplus_ref_count == 0 && gdiplus_token != 0) {
+        Gdiplus::GdiplusShutdown(gdiplus_token);
+        gdiplus_token = 0;
+    }
+}
+
 }  // namespace
 
 ProgressUi::ProgressUi(const std::wstring& title) : title_(title) {}
@@ -306,21 +386,14 @@ ProgressUi::~ProgressUi() {
     if (window_) {
         DestroyWindow(window_);
     }
-    if (title_font_) {
-        DeleteObject(title_font_);
-    }
-    if (body_font_) {
-        DeleteObject(body_font_);
-    }
-    if (hero_font_) {
-        DeleteObject(hero_font_);
-    }
-    if (number_font_) {
-        DeleteObject(number_font_);
-    }
+    stop_gdiplus();
 }
 
 bool ProgressUi::create() {
+    if (!start_gdiplus()) {
+        return false;
+    }
+
     WNDCLASSW window_class{};
     window_class.lpfnWndProc = ProgressUi::window_proc;
     window_class.hInstance = GetModuleHandleW(nullptr);
@@ -328,16 +401,12 @@ bool ProgressUi::create() {
     window_class.lpszClassName = WindowClassName;
     RegisterClassW(&window_class);
 
-    hero_font_ = create_ui_font(31, FW_HEAVY, true);
-    title_font_ = create_ui_font(13, FW_BOLD);
-    body_font_ = create_ui_font(10, FW_NORMAL);
-    number_font_ = create_ui_font(16, FW_SEMIBOLD);
-
     SIZE window_size = updater_window_size_for_client();
     window_ = CreateWindowExW(WS_EX_APPWINDOW, WindowClassName, title_.c_str(), WS_POPUP,
                               CW_USEDEFAULT, CW_USEDEFAULT, window_size.cx, window_size.cy,
                               nullptr, nullptr, GetModuleHandleW(nullptr), this);
     if (!window_) {
+        stop_gdiplus();
         return false;
     }
 
@@ -417,85 +486,69 @@ void ProgressUi::paint(HDC device_context) {
     GetClientRect(window_, &client);
     int width = client.right - client.left;
     int height = client.bottom - client.top;
-    MemoryDc buffer(device_context, width * AntialiasScale, height * AntialiasScale);
-    HDC dc = buffer.valid() ? buffer.dc : device_context;
-    XFORM old_transform{};
-    bool transformed = false;
-    if (buffer.valid()) {
-        SetGraphicsMode(dc, GM_ADVANCED);
-        XFORM scale{};
-        scale.eM11 = static_cast<FLOAT>(AntialiasScale);
-        scale.eM22 = static_cast<FLOAT>(AntialiasScale);
-        scale.eM12 = 0.0f;
-        scale.eM21 = 0.0f;
-        scale.eDx = 0.0f;
-        scale.eDy = 0.0f;
-        transformed = GetWorldTransform(dc, &old_transform) && SetWorldTransform(dc, &scale);
-    }
+    MemoryDc buffer(device_context, width, height);
+    HDC paint_dc = buffer.valid() ? buffer.dc : device_context;
 
-    draw_background(dc);
-    draw_title_icon(dc);
-    draw_cube(dc);
+    Graphics graphics(paint_dc);
+    graphics.SetSmoothingMode(SmoothingModeAntiAlias);
+    graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
-    RECT title_rect{78, 142, 372, 188};
-    draw_text(dc, L"自动更新器", title_rect, hero_font_, ColorText,
-              DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-    RECT subtitle_rect{78, 198, 410, 224};
-    draw_text(dc, status_text_, subtitle_rect, title_font_, ColorMuted,
-              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    draw_line(dc, 78, 236, 102, 236, ColorBlue, 2);
-    draw_line(dc, 106, 236, 124, 236, ColorCyan, 2);
-    draw_line(dc, 128, 236, 148, 236, RGB(19, 56, 134), 2);
+    FontFamily font_family(L"Microsoft YaHei UI");
+    Font hero_font(&font_family, 42.0f, FontStyleBoldItalic, UnitPixel);
+    Font title_font(&font_family, 18.0f, FontStyleBold, UnitPixel);
+    Font body_font(&font_family, 13.0f, FontStyleRegular, UnitPixel);
+    Font number_font(&font_family, 22.0f, FontStyleBold, UnitPixel);
 
-    RECT card = info_card_rect();
-    RECT card_shadow{card.left + 2, card.top + 3, card.right + 2, card.bottom + 3};
-    draw_round_rect(dc, card_shadow, RGB(3, 9, 28), RGB(3, 9, 28), 16);
-    draw_round_rect(dc, card, RGB(9, 19, 54), RGB(74, 105, 172), 16);
-    RECT card_glow{card.left + 1, card.bottom - 70, card.right - 1, card.bottom - 1};
-    fill_vertical_gradient(dc, card_glow, RGB(8, 20, 54), RGB(5, 11, 31));
-    draw_line(dc, card.left + 1, card.top + 1, card.right - 1, card.top + 1, RGB(99, 129, 210));
+    draw_background(graphics);
+    draw_title_icon(graphics);
+    draw_cube(graphics);
 
-    draw_file_icon(dc);
-    RECT file_rect{146, 283, 526, 312};
-    draw_text(dc, file_name_, file_rect, title_font_, RGB(255, 255, 255),
-              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    RECT safe_rect{146, 315, 360, 337};
-    draw_text(dc, L"安全校验  ·  稳定版", safe_rect, body_font_, ColorMuted,
-              DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    draw_text_shadow(graphics, L"自动更新器", rectf(78, 142, 372, 188), hero_font, text_color(),
+                     StringAlignmentNear, StringAlignmentCenter);
+    draw_text(graphics, status_text_, rectf(78, 198, 410, 224), title_font, muted_color(),
+              StringAlignmentNear, StringAlignmentCenter, true);
+    draw_line(graphics, 78, 236, 102, 236, blue_color(), 2.0f);
+    draw_line(graphics, 106, 236, 124, 236, cyan_color(), 2.0f);
+    draw_line(graphics, 128, 236, 148, 236, argb(255, 19, 56, 134), 2.0f);
 
-    draw_progress_bar(dc, progress_percent_, title_font_);
+    RECT raw_card = info_card_rect();
+    RectF card = rectf(raw_card);
+    fill_round_rect(graphics, rectf(card.X + 2.0f, card.Y + 3.0f, card.X + card.Width + 2.0f, card.Y + card.Height + 3.0f),
+                    14.0f, argb(150, 3, 9, 28), argb(0, 3, 9, 28));
+    fill_round_rect(graphics, card, 14.0f, argb(247, 9, 19, 54), argb(255, 74, 105, 172));
+    LinearGradientBrush card_bottom(rectf(card.X + 1.0f, card.Y + card.Height - 70.0f, card.X + card.Width - 1.0f, card.Y + card.Height - 1.0f),
+                                    argb(90, 8, 20, 54), argb(160, 5, 11, 31), Gdiplus::LinearGradientModeVertical);
+    graphics.FillRectangle(&card_bottom, rectf(card.X + 1.0f, card.Y + card.Height - 70.0f, card.X + card.Width - 1.0f, card.Y + card.Height - 1.0f));
+    draw_line(graphics, card.X + 1.0f, card.Y + 1.0f, card.X + card.Width - 1.0f, card.Y + 1.0f, argb(180, 99, 129, 210));
 
-    RECT speed_label{120, 386, 214, 404};
-    RECT speed_value{120, 407, 254, 434};
-    draw_glow_circle(dc, 96, 408, 14, ColorBlue);
-    draw_round_rect_outline(dc, RECT{86, 398, 106, 418}, RGB(28, 110, 245), 16, 2);
-    draw_text(dc, L"下载速度", speed_label, body_font_, ColorMuted, DT_LEFT | DT_SINGLELINE);
-    draw_text(dc, speed_text_, speed_value, number_font_, RGB(202, 219, 255), DT_LEFT | DT_SINGLELINE);
+    draw_file_icon(graphics);
+    draw_text(graphics, file_name_, rectf(146, 283, 526, 312), title_font, argb(255, 255, 255, 255),
+              StringAlignmentNear, StringAlignmentCenter, true);
+    draw_text(graphics, L"安全校验  ·  稳定版", rectf(146, 315, 360, 337), body_font, muted_color(),
+              StringAlignmentNear, StringAlignmentCenter);
 
-    draw_line(dc, 304, 388, 304, 424, RGB(48, 75, 144));
-    RECT size_label{362, 386, 470, 404};
-    RECT size_value{362, 407, 540, 434};
-    draw_round_rect(dc, RECT{324, 396, 348, 424}, RGB(8, 45, 124), ColorBlue, 5);
-    draw_line(dc, 329, 415, 343, 415, ColorCyan, 2);
-    draw_text(dc, L"文件大小", size_label, body_font_, ColorMuted, DT_LEFT | DT_SINGLELINE);
-    draw_text(dc, file_size_, size_value, number_font_, RGB(202, 219, 255),
-              DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+    draw_progress_bar(graphics, progress_percent_, title_font);
 
-    draw_cancel_button(dc, cancel_button_rect(), cancel_hovered_, cancel_pressed_, cancelled_, title_font_);
+    draw_small_speed_icon(graphics);
+    draw_text(graphics, L"下载速度", rectf(120, 386, 214, 404), body_font, muted_color(), StringAlignmentNear);
+    draw_text(graphics, speed_text_, rectf(120, 407, 254, 434), number_font, argb(255, 202, 219, 255), StringAlignmentNear);
+
+    draw_line(graphics, 304, 388, 304, 424, argb(255, 48, 75, 144));
+    draw_small_file_size_icon(graphics);
+    draw_text(graphics, L"文件大小", rectf(362, 386, 470, 404), body_font, muted_color(), StringAlignmentNear);
+    draw_text(graphics, file_size_, rectf(362, 407, 540, 434), number_font, argb(255, 202, 219, 255),
+              StringAlignmentNear, StringAlignmentNear, true);
+
+    draw_cancel_button(graphics, cancel_button_rect(), cancel_hovered_, cancel_pressed_, cancelled_, title_font);
 
     RECT close = close_button_rect();
-    COLORREF close_color = close_hovered_ ? RGB(255, 112, 104) : RGB(138, 166, 220);
-    draw_line(dc, close.left + 9, close.top + 9, close.right - 9, close.bottom - 9, close_color, 2);
-    draw_line(dc, close.right - 9, close.top + 9, close.left + 9, close.bottom - 9, close_color, 2);
+    Color close_color = close_hovered_ ? argb(255, 255, 112, 104) : argb(255, 138, 166, 220);
+    draw_line(graphics, close.left + 9.0f, close.top + 9.0f, close.right - 9.0f, close.bottom - 9.0f, close_color, 2.0f);
+    draw_line(graphics, close.right - 9.0f, close.top + 9.0f, close.left + 9.0f, close.bottom - 9.0f, close_color, 2.0f);
+    graphics.Flush(Gdiplus::FlushIntentionFlush);
 
     if (buffer.valid()) {
-        if (transformed) {
-            SetWorldTransform(dc, &old_transform);
-        }
-        SetStretchBltMode(device_context, HALFTONE);
-        SetBrushOrgEx(device_context, 0, 0, nullptr);
-        StretchBlt(device_context, 0, 0, width, height,
-                   buffer.dc, 0, 0, width * AntialiasScale, height * AntialiasScale, SRCCOPY);
+        BitBlt(device_context, 0, 0, width, height, buffer.dc, 0, 0, SRCCOPY);
     }
 }
 
