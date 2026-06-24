@@ -35,11 +35,6 @@ bool has_http_scheme(const std::wstring& value) {
     return lower.rfind(L"http://", 0) == 0 || lower.rfind(L"https://", 0) == 0;
 }
 
-bool file_exists(const std::wstring& path) {
-    DWORD attributes = GetFileAttributesW(path.c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
-}
-
 std::wstring quote_arg(const std::wstring& value) {
     std::wstring quoted = L"\"";
     for (wchar_t ch : value) {
@@ -126,8 +121,8 @@ ParseResult parse_arguments(int argc, wchar_t** argv) {
         result.error = L"md5 参数无效";
         return result;
     }
-    if (result.options.target.empty() || !file_exists(result.options.target)) {
-        result.error = L"target 参数缺失或目标文件不存在";
+    if (result.options.target.empty()) {
+        result.error = L"target 参数缺失";
         return result;
     }
     if (result.options.launch.empty()) {

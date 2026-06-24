@@ -98,33 +98,44 @@ ExitCode replace_target(const std::wstring& downloaded_path,
                         ProgressUi& ui) {
     ui.set_status(L"正在备份旧版本...");
     std::wstring backup = backup_path(target_path);
+    DWORD target_attributes = GetFileAttributesW(target_path.c_str());
+    bool target_exists = target_attributes != INVALID_FILE_ATTRIBUTES;
 
-    for (int attempt = 0; attempt < 30; ++attempt) {
-        if (MoveFileExW(target_path.c_str(), backup.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-            break;
-        }
-        DWORD error = GetLastError();
-        if (error == ERROR_SHARING_VIOLATION || error == ERROR_ACCESS_DENIED) {
-            ui.set_status(L"等待目标程序退出...");
-            Sleep(1000);
-            ui.pump();
-            if (ui.cancelled()) {
-                return ExitCode::TargetBusy;
-            }
-            continue;
-        }
-        log_line(L"备份旧版本失败");
+    if (target_exists && (target_attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        log_line(L"目标路径是目录，无法替换");
         return ExitCode::ReplaceFailed;
     }
 
-    if (GetFileAttributesW(backup.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        log_line(L"目标程序仍被占用");
-        return ExitCode::TargetBusy;
+    if (target_exists) {
+        for (int attempt = 0; attempt < 30; ++attempt) {
+            if (MoveFileExW(target_path.c_str(), backup.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+                break;
+            }
+            DWORD error = GetLastError();
+            if (error == ERROR_SHARING_VIOLATION || error == ERROR_ACCESS_DENIED) {
+                ui.set_status(L"等待目标程序退出...");
+                Sleep(1000);
+                ui.pump();
+                if (ui.cancelled()) {
+                    return ExitCode::TargetBusy;
+                }
+                continue;
+            }
+            log_line(L"备份旧版本失败");
+            return ExitCode::ReplaceFailed;
+        }
+
+        if (GetFileAttributesW(backup.c_str()) == INVALID_FILE_ATTRIBUTES) {
+            log_line(L"目标程序仍被占用");
+            return ExitCode::TargetBusy;
+        }
     }
 
     ui.set_status(L"正在替换新版本...");
     if (!MoveFileExW(downloaded_path.c_str(), target_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-        MoveFileExW(backup.c_str(), target_path.c_str(), MOVEFILE_REPLACE_EXISTING);
+        if (target_exists) {
+            MoveFileExW(backup.c_str(), target_path.c_str(), MOVEFILE_REPLACE_EXISTING);
+        }
         log_line(L"替换失败，已尝试回滚");
         return ExitCode::ReplaceFailed;
     }

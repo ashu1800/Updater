@@ -52,7 +52,7 @@ TEST(parse_rejects_bad_md5) {
     ASSERT_EQ(ExitCode::InvalidArguments, result.exit_code);
 }
 
-TEST(parse_rejects_missing_target_file) {
+TEST(parse_accepts_missing_target_file) {
     const wchar_t* argv[] = {
         L"updater.exe",
         L"--url", L"https://example.com/app.exe",
@@ -60,8 +60,9 @@ TEST(parse_rejects_missing_target_file) {
         L"--target", L"missing-target.exe"
     };
     auto result = parse_arguments(7, const_cast<wchar_t**>(argv));
-    ASSERT_TRUE(!result.ok);
-    ASSERT_EQ(ExitCode::InvalidArguments, result.exit_code);
+    ASSERT_TRUE(result.ok);
+    ASSERT_EQ(std::wstring(L"missing-target.exe"), result.options.target);
+    ASSERT_EQ(std::wstring(L"missing-target.exe"), result.options.launch);
 }
 
 TEST(parse_accepts_required_arguments) {

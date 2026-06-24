@@ -73,6 +73,7 @@ def run_case(
     bad_md5=False,
     use_sha256=True,
     bad_sha256=False,
+    target_exists=True,
 ):
     payload = (b"0123456789abcdef" * 320 * 1024) + b"tail"
     server = run_server(payload, support_range, omit_content_range, 'attachment; filename="HeaderApp.exe"')
@@ -82,7 +83,8 @@ def run_case(
             old_target = temp_path / "target.exe"
             launched = temp_path / "launched.txt"
             launcher = temp_path / "launcher.cmd"
-            old_target.write_bytes(b"old")
+            if target_exists:
+                old_target.write_bytes(b"old")
             launcher.write_text(f"@echo off\r\necho launched>\"{launched}\"\r\n", encoding="ascii")
 
             sha256 = hashlib.sha256(payload).hexdigest()
@@ -112,8 +114,10 @@ def run_case(
             if bad_md5 or bad_sha256:
                 if result.returncode != 30:
                     raise AssertionError(f"bad hash returned {result.returncode}")
-                if old_target.read_bytes() != b"old":
+                if target_exists and old_target.read_bytes() != b"old":
                     raise AssertionError("target changed after bad hash")
+                if not target_exists and old_target.exists():
+                    raise AssertionError("target created after bad hash")
                 return
             if result.returncode != 0:
                 raise AssertionError(f"updater returned {result.returncode}")
@@ -134,6 +138,7 @@ def main():
     run_case(updater, support_range=True, omit_content_range=True)
     run_case(updater, support_range=True, use_md5=True, use_sha256=False)
     run_case(updater, support_range=True, use_md5=True)
+    run_case(updater, support_range=True, target_exists=False)
     run_case(updater, support_range=False, use_md5=True, bad_md5=True, use_sha256=False)
     run_case(updater, support_range=True, use_md5=True, bad_md5=True)
     run_case(updater, support_range=True, use_md5=True, bad_sha256=True)
