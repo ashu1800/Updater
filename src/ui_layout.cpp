@@ -1,11 +1,11 @@
 #include "ui_layout.h"
 
 RECT progress_rect() {
-    return RECT{88, 334, 632, 360};
+    return RECT{88, 336, 560, 366};
 }
 
 RECT cancel_button_rect() {
-    return RECT{552, 388, 648, 424};
+    return RECT{508, 388, 620, 424};
 }
 
 RECT close_button_rect() {
@@ -13,7 +13,7 @@ RECT close_button_rect() {
 }
 
 RECT info_card_rect() {
-    return RECT{72, 264, 648, 444};
+    return RECT{72, 264, 644, 444};
 }
 
 SIZE updater_window_size_for_client() {

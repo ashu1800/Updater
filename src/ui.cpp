@@ -179,21 +179,21 @@ void draw_background(Graphics& graphics) {
     graphics.FillRectangle(&lower_brush, lower);
 
     draw_glow_circle(graphics, 360, 478, 132, blue_color(), 90);
-    draw_glow_circle(graphics, 575, 205, 118, cyan_color(), 78);
+    draw_glow_circle(graphics, 542, 203, 96, cyan_color(), 62);
 
     for (int offset = 0; offset < 3; ++offset) {
-        draw_line(graphics, 255, 71 + offset, 371, 132 + offset, argb(160, 20, 78, 185), 3.0f);
-        draw_line(graphics, 300, 81 + offset, 417, 151 + offset, argb(150, 82, 47, 178), 2.0f);
+        draw_line(graphics, 260, 72 + offset, 370, 130 + offset, argb(145, 20, 78, 185), 2.5f);
+        draw_line(graphics, 304, 84 + offset, 410, 150 + offset, argb(130, 82, 47, 178), 1.8f);
     }
 
     constexpr POINT particles[] = {
-        {486, 42}, {430, 74}, {455, 82}, {512, 114}, {590, 72},
-        {598, 70}, {646, 138}, {430, 185}, {526, 156}, {622, 188}
+        {486, 42}, {430, 74}, {455, 82}, {512, 114}, {582, 72},
+        {590, 70}, {618, 138}, {430, 185}, {526, 156}, {604, 188}
     };
     for (const POINT& particle : particles) {
         draw_glow_circle(graphics, static_cast<float>(particle.x), static_cast<float>(particle.y), 3.0f, cyan_color(), 120);
     }
-    for (int x = 430; x <= 622; x += 32) {
+    for (int x = 430; x <= 590; x += 32) {
         int top_y = 72 + (x % 5) * 18;
         int bottom_y = 168 + (x % 7) * 8;
         draw_line(graphics, static_cast<float>(x), static_cast<float>(top_y),
@@ -211,55 +211,55 @@ void draw_title_icon(Graphics& graphics) {
 }
 
 void draw_cube(Graphics& graphics) {
-    draw_glow_circle(graphics, 560, 202, 92.0f, argb(255, 42, 212, 228), 82);
-    draw_glow_circle(graphics, 560, 202, 58.0f, blue_color(), 82);
+    draw_glow_circle(graphics, 548, 202, 78.0f, argb(255, 42, 212, 228), 64);
+    draw_glow_circle(graphics, 548, 202, 48.0f, blue_color(), 72);
 
     PointF front[] = {
-        {512, 122}, {588, 92}, {632, 134}, {620, 216}, {544, 238}, {494, 192}, {512, 122}
+        {506, 126}, {574, 100}, {612, 138}, {602, 212}, {536, 232}, {494, 190}, {506, 126}
     };
     PointF back[] = {
-        {552, 106}, {617, 132}, {604, 202}, {544, 238}, {620, 216}, {632, 134}
+        {540, 112}, {596, 134}, {586, 198}, {536, 232}, {602, 212}, {612, 138}
     };
     Pen front_pen(argb(235, 94, 231, 255), 2.0f);
     Pen back_pen(argb(170, 31, 129, 255), 1.2f);
     graphics.DrawLines(&front_pen, front, 7);
     graphics.DrawLines(&back_pen, back, 6);
-    draw_line(graphics, 512, 122, 552, 106, argb(210, 51, 183, 255), 1.5f);
-    draw_line(graphics, 588, 92, 617, 132, argb(210, 51, 183, 255), 1.5f);
-    draw_line(graphics, 494, 192, 604, 202, argb(190, 28, 118, 255), 1.5f);
-    draw_arrow_icon(graphics, 560, 136, 52.0f, argb(255, 240, 253, 255), 9.0f);
+    draw_line(graphics, 506, 126, 540, 112, argb(210, 51, 183, 255), 1.5f);
+    draw_line(graphics, 574, 100, 596, 134, argb(210, 51, 183, 255), 1.5f);
+    draw_line(graphics, 494, 190, 586, 198, argb(190, 28, 118, 255), 1.5f);
+    draw_arrow_icon(graphics, 552, 138, 48.0f, argb(255, 240, 253, 255), 8.0f);
 
     Pen orbit(argb(210, 24, 108, 245), 2.0f);
-    graphics.DrawArc(&orbit, 432, 146, 272, 106, 190.0f, 300.0f);
-    graphics.DrawArc(&orbit, 420, 170, 260, 116, 12.0f, 300.0f);
-    draw_glow_circle(graphics, 458, 226, 7.0f, cyan_color(), 120);
-    draw_glow_circle(graphics, 660, 180, 5.0f, blue_color(), 120);
+    graphics.DrawArc(&orbit, 424, 148, 224, 96, 190.0f, 300.0f);
+    graphics.DrawArc(&orbit, 416, 170, 230, 108, 12.0f, 300.0f);
+    draw_glow_circle(graphics, 456, 226, 7.0f, cyan_color(), 120);
+    draw_glow_circle(graphics, 626, 180, 5.0f, blue_color(), 120);
 }
 
-void draw_file_icon(Graphics& graphics) {
-    RectF icon = rectf(90, 286, 130, 326);
+void draw_file_icon(Graphics& graphics, float x, float y) {
+    RectF icon = rectf(x, y, x + 40.0f, y + 40.0f);
     fill_round_rect(graphics, icon, 8.0f, argb(255, 21, 82, 195), argb(255, 75, 155, 255));
-    LinearGradientBrush shine(rectf(92, 288, 128, 304), argb(170, 68, 145, 255), argb(0, 21, 82, 195), Gdiplus::LinearGradientModeVertical);
-    graphics.FillRectangle(&shine, rectf(92, 288, 128, 304));
-    PointF fold[] = {{118, 286}, {130, 298}, {118, 298}};
+    LinearGradientBrush shine(rectf(x + 2.0f, y + 2.0f, x + 38.0f, y + 18.0f), argb(170, 68, 145, 255), argb(0, 21, 82, 195), Gdiplus::LinearGradientModeVertical);
+    graphics.FillRectangle(&shine, rectf(x + 2.0f, y + 2.0f, x + 38.0f, y + 18.0f));
+    PointF fold[] = {{x + 28.0f, y}, {x + 40.0f, y + 12.0f}, {x + 28.0f, y + 12.0f}};
     SolidBrush fold_brush(argb(255, 93, 185, 255));
     graphics.FillPolygon(&fold_brush, fold, 3);
-    draw_arrow_icon(graphics, 110, 299, 15.0f, argb(255, 245, 253, 255), 3.0f);
+    draw_arrow_icon(graphics, x + 20.0f, y + 13.0f, 15.0f, argb(255, 245, 253, 255), 3.0f);
 }
 
-void draw_small_speed_icon(Graphics& graphics) {
-    draw_glow_circle(graphics, 96, 408, 14.0f, blue_color(), 95);
-    stroke_round_rect(graphics, rectf(86, 398, 106, 418), 8.0f, argb(210, 28, 110, 245), 2.0f);
+void draw_small_speed_icon(Graphics& graphics, float x, float y) {
+    draw_glow_circle(graphics, x + 10.0f, y + 10.0f, 14.0f, blue_color(), 95);
+    stroke_round_rect(graphics, rectf(x, y, x + 20.0f, y + 20.0f), 8.0f, argb(210, 28, 110, 245), 2.0f);
     Pen dot_pen(argb(220, 54, 226, 255), 2.0f);
-    graphics.DrawEllipse(&dot_pen, 92, 404, 8, 8);
+    graphics.DrawEllipse(&dot_pen, x + 6.0f, y + 6.0f, 8.0f, 8.0f);
 }
 
-void draw_small_file_size_icon(Graphics& graphics) {
-    RectF icon = rectf(324, 396, 348, 424);
+void draw_small_file_size_icon(Graphics& graphics, float x, float y) {
+    RectF icon = rectf(x, y, x + 24.0f, y + 28.0f);
     fill_round_rect(graphics, icon, 4.0f, argb(255, 8, 45, 124), blue_color());
-    LinearGradientBrush top(rectf(327, 399, 345, 407), argb(190, 21, 95, 210), argb(30, 35, 145, 255), Gdiplus::LinearGradientModeHorizontal);
-    graphics.FillRectangle(&top, rectf(327, 399, 345, 407));
-    draw_line(graphics, 330, 415, 342, 415, cyan_color(), 2.0f);
+    LinearGradientBrush top(rectf(x + 3.0f, y + 3.0f, x + 21.0f, y + 11.0f), argb(190, 21, 95, 210), argb(30, 35, 145, 255), Gdiplus::LinearGradientModeHorizontal);
+    graphics.FillRectangle(&top, rectf(x + 3.0f, y + 3.0f, x + 21.0f, y + 11.0f));
+    draw_line(graphics, x + 6.0f, y + 19.0f, x + 18.0f, y + 19.0f, cyan_color(), 2.0f);
 }
 
 void draw_progress_bar(Graphics& graphics, int percent, Font& font) {
@@ -294,13 +294,13 @@ void draw_progress_bar(Graphics& graphics, int percent, Font& font) {
         graphics.FillRectangle(&highlight, rectf(fill.X + 7.0f, fill.Y + 3.0f, fill.X + std::max(8.0f, fill.Width - 7.0f), fill.Y + 9.0f));
         graphics.SetClip(&old_clip, Gdiplus::CombineModeReplace);
 
-        float knob_x = std::clamp(track.X + fill_width, track.X + 12.0f, track.X + track.Width - 12.0f);
-        draw_glow_circle(graphics, knob_x, track.Y + track.Height / 2.0f, 18.0f, cyan_color(), 130);
-        SolidBrush knob(argb(255, 42, 203, 255));
-        graphics.FillEllipse(&knob, knob_x - 16.0f, track.Y - 3.0f, 32.0f, track.Height + 6.0f);
+        float glow_x = std::clamp(track.X + fill_width, track.X + 12.0f, track.X + track.Width - 12.0f);
+        draw_glow_circle(graphics, glow_x, track.Y + track.Height / 2.0f, 14.0f, cyan_color(), 100);
     }
 
-    draw_text_shadow(graphics, std::to_wstring(percent) + L"%", track, font, argb(255, 255, 255, 255),
+    RectF badge(track.X + track.Width + 12.0f, track.Y - 1.0f, 52.0f, track.Height + 2.0f);
+    fill_round_rect(graphics, badge, 12.0f, argb(235, 9, 26, 72), cyan_color());
+    draw_text_shadow(graphics, std::to_wstring(percent) + L"%", badge, font, argb(255, 255, 255, 255),
                      StringAlignmentCenter, StringAlignmentCenter);
 }
 
@@ -312,10 +312,10 @@ void draw_cancel_button(Graphics& graphics, const RECT& button_rect, bool hovere
     stroke_round_rect(graphics, rectf(button.X + 1.0f, button.Y + 1.0f, button.X + button.Width - 1.0f, button.Y + button.Height - 1.0f),
                       17.0f, argb(110, 47, 58, 105), 1.0f);
     float center_y = button.Y + button.Height / 2.0f;
-    float icon_x = button.X + 26.0f;
+    float icon_x = button.X + 28.0f;
     draw_line(graphics, icon_x - 6.0f, center_y - 6.0f, icon_x + 6.0f, center_y + 6.0f, border, 2.0f);
     draw_line(graphics, icon_x + 6.0f, center_y - 6.0f, icon_x - 6.0f, center_y + 6.0f, border, 2.0f);
-    draw_text(graphics, L"取消", rectf(button.X + 44.0f, button.Y - 1.0f, button.X + button.Width - 12.0f, button.Y + button.Height),
+    draw_text(graphics, L"取消", rectf(button.X + 48.0f, button.Y - 1.0f, button.X + button.Width - 14.0f, button.Y + button.Height),
               font, border, StringAlignmentNear, StringAlignmentCenter);
 }
 
@@ -494,16 +494,16 @@ void ProgressUi::paint(HDC device_context) {
     graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
     FontFamily font_family(L"Microsoft YaHei UI");
-    Font hero_font(&font_family, 42.0f, FontStyleBoldItalic, UnitPixel);
+    Font hero_font(&font_family, 39.0f, FontStyleBoldItalic, UnitPixel);
     Font title_font(&font_family, 18.0f, FontStyleBold, UnitPixel);
     Font body_font(&font_family, 13.0f, FontStyleRegular, UnitPixel);
-    Font number_font(&font_family, 22.0f, FontStyleBold, UnitPixel);
+    Font number_font(&font_family, 19.0f, FontStyleBold, UnitPixel);
 
     draw_background(graphics);
     draw_title_icon(graphics);
     draw_cube(graphics);
 
-    draw_text_shadow(graphics, L"自动更新器", rectf(78, 142, 372, 188), hero_font, text_color(),
+    draw_text_shadow(graphics, L"自动更新器", rectf(78, 142, 372, 186), hero_font, text_color(),
                      StringAlignmentNear, StringAlignmentCenter);
     draw_text(graphics, status_text_, rectf(78, 198, 410, 224), title_font, muted_color(),
               StringAlignmentNear, StringAlignmentCenter, true);
@@ -516,27 +516,27 @@ void ProgressUi::paint(HDC device_context) {
     fill_round_rect(graphics, rectf(card.X + 2.0f, card.Y + 3.0f, card.X + card.Width + 2.0f, card.Y + card.Height + 3.0f),
                     14.0f, argb(150, 3, 9, 28), argb(0, 3, 9, 28));
     fill_round_rect(graphics, card, 14.0f, argb(247, 9, 19, 54), argb(255, 74, 105, 172));
-    LinearGradientBrush card_bottom(rectf(card.X + 1.0f, card.Y + card.Height - 70.0f, card.X + card.Width - 1.0f, card.Y + card.Height - 1.0f),
+    LinearGradientBrush card_bottom(rectf(card.X + 1.0f, card.Y + card.Height - 74.0f, card.X + card.Width - 1.0f, card.Y + card.Height - 1.0f),
                                     argb(90, 8, 20, 54), argb(160, 5, 11, 31), Gdiplus::LinearGradientModeVertical);
-    graphics.FillRectangle(&card_bottom, rectf(card.X + 1.0f, card.Y + card.Height - 70.0f, card.X + card.Width - 1.0f, card.Y + card.Height - 1.0f));
+    graphics.FillRectangle(&card_bottom, rectf(card.X + 1.0f, card.Y + card.Height - 74.0f, card.X + card.Width - 1.0f, card.Y + card.Height - 1.0f));
     draw_line(graphics, card.X + 1.0f, card.Y + 1.0f, card.X + card.Width - 1.0f, card.Y + 1.0f, argb(180, 99, 129, 210));
 
-    draw_file_icon(graphics);
-    draw_text(graphics, file_name_, rectf(146, 283, 526, 312), title_font, argb(255, 255, 255, 255),
+    draw_file_icon(graphics, 92, 286);
+    draw_text(graphics, file_name_, rectf(148, 284, 520, 312), title_font, argb(255, 255, 255, 255),
               StringAlignmentNear, StringAlignmentCenter, true);
-    draw_text(graphics, L"安全校验  ·  稳定版", rectf(146, 315, 360, 337), body_font, muted_color(),
+    draw_text(graphics, L"安全校验  ·  稳定版", rectf(148, 314, 360, 334), body_font, muted_color(),
               StringAlignmentNear, StringAlignmentCenter);
 
     draw_progress_bar(graphics, progress_percent_, title_font);
 
-    draw_small_speed_icon(graphics);
-    draw_text(graphics, L"下载速度", rectf(120, 386, 214, 404), body_font, muted_color(), StringAlignmentNear);
-    draw_text(graphics, speed_text_, rectf(120, 407, 254, 434), number_font, argb(255, 202, 219, 255), StringAlignmentNear);
+    draw_small_speed_icon(graphics, 88, 398);
+    draw_text(graphics, L"下载速度", rectf(122, 386, 218, 404), body_font, muted_color(), StringAlignmentNear);
+    draw_text(graphics, speed_text_, rectf(122, 410, 274, 434), number_font, argb(255, 202, 219, 255), StringAlignmentNear);
 
-    draw_line(graphics, 304, 388, 304, 424, argb(255, 48, 75, 144));
-    draw_small_file_size_icon(graphics);
-    draw_text(graphics, L"文件大小", rectf(362, 386, 470, 404), body_font, muted_color(), StringAlignmentNear);
-    draw_text(graphics, file_size_, rectf(362, 407, 540, 434), number_font, argb(255, 202, 219, 255),
+    draw_line(graphics, 286, 390, 286, 426, argb(255, 48, 75, 144));
+    draw_small_file_size_icon(graphics, 306, 396);
+    draw_text(graphics, L"文件大小", rectf(340, 386, 446, 404), body_font, muted_color(), StringAlignmentNear);
+    draw_text(graphics, file_size_, rectf(340, 410, 500, 434), number_font, argb(255, 202, 219, 255),
               StringAlignmentNear, StringAlignmentNear, true);
 
     draw_cancel_button(graphics, cancel_button_rect(), cancel_hovered_, cancel_pressed_, cancelled_, title_font);
