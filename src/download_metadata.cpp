@@ -173,3 +173,17 @@ std::wstring resolve_download_file_name(const std::wstring& content_disposition,
     }
     return extract_file_name(target);
 }
+
+std::wstring target_path_with_download_file_name(const std::wstring& target,
+                                                 const std::wstring& download_file_name) {
+    std::wstring file_name = sanitize_file_name(download_file_name);
+    if (file_name.empty()) {
+        return target;
+    }
+
+    size_t slash = target.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) {
+        return file_name;
+    }
+    return target.substr(0, slash + 1) + file_name;
+}

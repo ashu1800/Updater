@@ -354,13 +354,13 @@ bool download_range(const UrlParts& parts,
     return true;
 }
 
-bool download_file_single_threaded(const UrlParts& parts,
-                                    const std::wstring& original_url,
-                                    const std::wstring& target_path,
-                                    const std::wstring& output_path,
-                                    int timeout_seconds,
-                                    ProgressUi& ui,
-                                    std::uint64_t known_total_size) {
+DownloadResult download_file_single_threaded(const UrlParts& parts,
+                                             const std::wstring& original_url,
+                                             const std::wstring& target_path,
+                                             const std::wstring& output_path,
+                                             int timeout_seconds,
+                                             ProgressUi& ui,
+                                             std::uint64_t known_total_size) {
     ui.set_status(L"正在下载...");
 
     InternetHandle session;
@@ -368,35 +368,35 @@ bool download_file_single_threaded(const UrlParts& parts,
     InternetHandle request;
     if (!create_request(parts, timeout_seconds, session, connect, request, L"GET")) {
         log_line(L"下载失败：创建请求失败");
-        return false;
+        return {};
     }
 
     if (!WinHttpSendRequest(request.value, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
                             WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
         !WinHttpReceiveResponse(request.value, nullptr)) {
         log_line(L"下载失败：请求失败");
-        return false;
+        return {};
     }
 
     DWORD status_code = 0;
     if (!query_status_code(request.value, status_code) || status_code < 200 || status_code >= 300) {
         log_line(L"下载失败：HTTP 状态码异常");
-        return false;
+        return {};
     }
 
     std::uint64_t total_size = known_total_size != UnknownTotalSize
         ? known_total_size
         : query_content_length(request.value);
-    ui.set_file_info(resolve_download_file_name(
-                         query_header_text(request.value, WINHTTP_QUERY_CONTENT_DISPOSITION),
-                         original_url, target_path),
-                     total_size);
+    std::wstring file_name = resolve_download_file_name(
+        query_header_text(request.value, WINHTTP_QUERY_CONTENT_DISPOSITION),
+        original_url, target_path);
+    ui.set_file_info(file_name, total_size);
 
     FileHandle output{CreateFileW(output_path.c_str(), GENERIC_WRITE, 0, nullptr,
                                   CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)};
     if (output.value == INVALID_HANDLE_VALUE) {
         log_line(L"下载失败：无法写入临时文件");
-        return false;
+        return {};
     }
 
     DownloadProgress progress;
@@ -466,27 +466,27 @@ bool download_file_single_threaded(const UrlParts& parts,
 
     if (progress.cancel_requested.load()) {
         log_line(L"下载取消");
-        return false;
+        return {};
     }
     if (progress.failed.load()) {
-        return false;
+        return {};
     }
 
     ui.set_progress(100);
     ui.set_download_stats(progress.downloaded.load(), total_size);
     log_line(L"单线程下载完成");
-    return true;
+    return {true, file_name};
 }
 
-bool download_file_multithreaded(const UrlParts& parts,
-                                 const std::wstring& resolved_file_name,
-                                 const std::wstring& output_path,
-                                 int timeout_seconds,
-                                 ProgressUi& ui,
-                                 std::uint64_t total_size) {
+DownloadResult download_file_multithreaded(const UrlParts& parts,
+                                           const std::wstring& resolved_file_name,
+                                           const std::wstring& output_path,
+                                           int timeout_seconds,
+                                           ProgressUi& ui,
+                                           std::uint64_t total_size) {
     auto download_parts = split_download_parts(total_size, MaxDownloadThreads);
     if (download_parts.empty()) {
-        return false;
+        return {};
     }
 
     DownloadSession session = create_download_session();
@@ -526,7 +526,7 @@ bool download_file_multithreaded(const UrlParts& parts,
     if (failed.load()) {
         cleanup_parts(session, download_parts);
         log_line(L"多线程下载失败");
-        return false;
+        return {};
     }
 
     ui.set_status(L"正在合并分片...");
@@ -534,27 +534,27 @@ bool download_file_multithreaded(const UrlParts& parts,
         cleanup_parts(session, download_parts);
         DeleteFileW(output_path.c_str());
         log_line(L"分片合并失败");
-        return false;
+        return {};
     }
 
     cleanup_parts(session, download_parts);
     ui.set_progress(100);
     ui.set_download_stats(total_size, total_size);
     log_line(L"多线程下载完成");
-    return true;
+    return {true, resolved_file_name};
 }
 
 }  // namespace
 
-bool download_file(const std::wstring& url,
-                   const std::wstring& target_path,
-                   const std::wstring& output_path,
-                   int timeout_seconds,
-                   ProgressUi& ui) {
+DownloadResult download_file(const std::wstring& url,
+                             const std::wstring& target_path,
+                             const std::wstring& output_path,
+                             int timeout_seconds,
+                             ProgressUi& ui) {
     UrlParts parts;
     if (!parse_url(url, parts)) {
         log_line(L"下载失败：URL 无效");
-        return false;
+        return {};
     }
 
     ui.set_status(L"连接服务器...");

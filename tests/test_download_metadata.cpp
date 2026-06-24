@@ -42,3 +42,15 @@ TEST(download_file_name_falls_back_to_target) {
                                            L"C:\\Target\\TargetApp.exe");
     ASSERT_EQ(std::wstring(L"TargetApp.exe"), name);
 }
+
+TEST(target_path_replaces_file_name_with_download_file_name) {
+    auto path = target_path_with_download_file_name(L"C:\\Target\\启动更新.exe",
+                                                    L"绿泡泡66单_v1.0.68.exe");
+    ASSERT_EQ(std::wstring(L"C:\\Target\\绿泡泡66单_v1.0.68.exe"), path);
+}
+
+TEST(target_path_rejects_directory_segments_in_download_file_name) {
+    auto path = target_path_with_download_file_name(L"C:\\Target\\启动更新.exe",
+                                                    L"C:\\Other\\App.exe");
+    ASSERT_EQ(std::wstring(L"C:\\Target\\App.exe"), path);
+}

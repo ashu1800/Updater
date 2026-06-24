@@ -74,13 +74,16 @@ def run_case(
     use_sha256=True,
     bad_sha256=False,
     target_exists=True,
+    content_disposition='attachment; filename="HeaderApp.exe"',
+    expected_target_name=None,
 ):
     payload = (b"0123456789abcdef" * 320 * 1024) + b"tail"
-    server = run_server(payload, support_range, omit_content_range, 'attachment; filename="HeaderApp.exe"')
+    server = run_server(payload, support_range, omit_content_range, content_disposition)
     try:
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = pathlib.Path(temp_dir)
             old_target = temp_path / "target.exe"
+            expected_target = temp_path / (expected_target_name or "HeaderApp.exe")
             launched = temp_path / "launched.txt"
             launcher = temp_path / "launcher.cmd"
             if target_exists:
@@ -117,14 +120,16 @@ def run_case(
             if bad_md5 or bad_sha256:
                 if result.returncode != 30:
                     raise AssertionError(f"bad hash returned {result.returncode}")
-                if target_exists and old_target.read_bytes() != b"old":
+                if target_exists and old_target.exists() and old_target.read_bytes() != b"old":
                     raise AssertionError("target changed after bad hash")
-                if not target_exists and old_target.exists():
+                if expected_target.exists():
                     raise AssertionError("target created after bad hash")
                 return
             if result.returncode != 0:
                 raise AssertionError(f"updater returned {result.returncode}")
-            if old_target.read_bytes() != payload:
+            if not expected_target.exists():
+                raise AssertionError(f"expected target was not created: {expected_target}")
+            if expected_target.read_bytes() != payload:
                 raise AssertionError("target payload mismatch")
     finally:
         server.shutdown()
@@ -142,6 +147,13 @@ def main():
     run_case(updater, support_range=True, use_md5=True, use_sha256=False)
     run_case(updater, support_range=True, use_md5=True)
     run_case(updater, support_range=True, target_exists=False)
+    run_case(
+        updater,
+        support_range=True,
+        target_exists=False,
+        content_disposition="attachment; filename*=UTF-8''%E7%BB%BF%E6%B3%A1%E6%B3%A166%E5%8D%95_v1.0.68.exe",
+        expected_target_name="绿泡泡66单_v1.0.68.exe",
+    )
     run_case(updater, support_range=False, use_md5=True, bad_md5=True, use_sha256=False)
     run_case(updater, support_range=True, use_md5=True, bad_md5=True)
     run_case(updater, support_range=True, use_md5=True, bad_sha256=True)

@@ -1,5 +1,6 @@
 #include "args.h"
 #include "download.h"
+#include "download_metadata.h"
 #include "file_ops.h"
 #include "hash.h"
 #include "log.h"
@@ -51,7 +52,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         return static_cast<int>(parsed.exit_code);
     }
 
-    const UpdaterOptions& options = parsed.options;
+    UpdaterOptions options = parsed.options;
     log_line(L"更新开始：" + options.target);
 
     ElevationResult elevation = ensure_admin_or_relaunch(options);
@@ -68,9 +69,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::wstring download_path = temp_download_path();
     DeleteFileW(download_path.c_str());
 
-    if (!download_file(options.url, options.target, download_path, options.timeout_seconds, ui)) {
+    DownloadResult download_result = download_file(options.url, options.target, download_path,
+                                                  options.timeout_seconds, ui);
+    if (!download_result.ok) {
         DeleteFileW(download_path.c_str());
         return static_cast<int>(ExitCode::DownloadFailed);
+    }
+    std::wstring effective_target = target_path_with_download_file_name(options.target,
+                                                                        download_result.file_name);
+    if (effective_target != options.target) {
+        log_line(L"目标文件名更新为：" + effective_target);
+        options.target = effective_target;
+        if (options.launch == parsed.options.target) {
+            options.launch = effective_target;
+        }
     }
     if (abort_if_cancelled(ui, download_path)) {
         return static_cast<int>(ExitCode::DownloadFailed);
