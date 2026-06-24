@@ -37,9 +37,9 @@ updater.exe `
 推荐使用 Visual Studio Build Tools 的 x64 开发者环境：
 
 ```powershell
-cmake -S . -B build-msvc -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel
-cmake --build build-msvc
-ctest --test-dir build-msvc --output-on-failure
+cmake --preset windows-minsize
+cmake --build --preset windows-minsize
+ctest --preset windows-minsize
 ```
 
 当前目标是 Release/MinSizeRel 产物小于 `500KB`。
@@ -47,5 +47,5 @@ ctest --test-dir build-msvc --output-on-failure
 可选运行本地 HTTP 集成测试：
 
 ```powershell
-python tests\integration_download.py build-msvc\updater.exe
+python tests\integration_download.py build\updater.exe
 ```

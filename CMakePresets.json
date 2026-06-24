@@ -1,0 +1,29 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "windows-minsize",
+      "displayName": "Windows MinSizeRel",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "MinSizeRel"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "windows-minsize",
+      "configurePreset": "windows-minsize"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "windows-minsize",
+      "configurePreset": "windows-minsize",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}
