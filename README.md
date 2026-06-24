@@ -2,6 +2,8 @@
 
 轻量 Windows 单文件自动更新器。主程序释放并启动 `updater.exe`，更新器负责下载新 `exe`、校验 `SHA256`、备份旧文件、替换目标文件，并启动新版本。
 
+下载阶段会自动探测服务器是否支持 HTTP Range。文件大于等于 `4MB` 且服务器返回 `206 Partial Content` 时，更新器最多使用 `4` 个线程分片下载；否则自动退回单线程下载。
+
 ## 参数
 
 ```powershell
@@ -38,3 +40,9 @@ ctest --test-dir build-msvc --output-on-failure
 ```
 
 当前目标是 Release/MinSizeRel 产物小于 `500KB`。
+
+可选运行本地 HTTP 集成测试：
+
+```powershell
+python tests\integration_download.py build-msvc\updater.exe
+```

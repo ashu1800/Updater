@@ -1,5 +1,6 @@
 #include "download.h"
 
+#include "download_plan.h"
 #include "log.h"
 
 #include <windows.h>
@@ -7,16 +8,28 @@
 
 #include <array>
 #include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cwchar>
+#include <thread>
 #include <string>
 #include <vector>
 
 namespace {
+
+constexpr int MaxDownloadThreads = 4;
+constexpr std::uint64_t UnknownTotalSize = 0;
 
 struct UrlParts {
     bool https = false;
     std::wstring host;
     INTERNET_PORT port = 0;
     std::wstring path;
+};
+
+struct RangeProbe {
+    bool supported = false;
+    std::uint64_t total_size = 0;
 };
 
 struct InternetHandle {
@@ -62,43 +75,242 @@ bool parse_url(const std::wstring& url, UrlParts& parts) {
     return components.nScheme == INTERNET_SCHEME_HTTP || components.nScheme == INTERNET_SCHEME_HTTPS;
 }
 
-}  // namespace
-
-bool download_file(const std::wstring& url,
-                   const std::wstring& output_path,
-                   int timeout_seconds,
-                   ProgressUi& ui) {
-    UrlParts parts;
-    if (!parse_url(url, parts)) {
-        log_line(L"下载失败：URL 无效");
-        return false;
-    }
-
-    ui.set_status(L"连接服务器...");
-    InternetHandle session{WinHttpOpen(L"LightweightUpdater/1.0",
-                                       WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                                       WINHTTP_NO_PROXY_NAME,
-                                       WINHTTP_NO_PROXY_BYPASS, 0)};
+bool create_request(const UrlParts& parts,
+                    int timeout_seconds,
+                    InternetHandle& session,
+                    InternetHandle& connect,
+                    InternetHandle& request,
+                    const wchar_t* method) {
+    session.value = WinHttpOpen(L"LightweightUpdater/1.0",
+                                WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                WINHTTP_NO_PROXY_NAME,
+                                WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session.value) {
-        log_line(L"下载失败：WinHttpOpen 失败");
         return false;
     }
 
     int timeout_ms = timeout_seconds * 1000;
     WinHttpSetTimeouts(session.value, timeout_ms, timeout_ms, timeout_ms, timeout_ms);
 
-    InternetHandle connect{WinHttpConnect(session.value, parts.host.c_str(), parts.port, 0)};
+    connect.value = WinHttpConnect(session.value, parts.host.c_str(), parts.port, 0);
     if (!connect.value) {
-        log_line(L"下载失败：WinHttpConnect 失败");
         return false;
     }
 
     DWORD flags = parts.https ? WINHTTP_FLAG_SECURE : 0;
-    InternetHandle request{WinHttpOpenRequest(connect.value, L"GET", parts.path.c_str(),
-                                             nullptr, WINHTTP_NO_REFERER,
-                                             WINHTTP_DEFAULT_ACCEPT_TYPES, flags)};
-    if (!request.value) {
-        log_line(L"下载失败：WinHttpOpenRequest 失败");
+    request.value = WinHttpOpenRequest(connect.value, method, parts.path.c_str(),
+                                       nullptr, WINHTTP_NO_REFERER,
+                                       WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
+    return request.value != nullptr;
+}
+
+bool query_status_code(HINTERNET request, DWORD& status_code) {
+    DWORD status_size = sizeof(status_code);
+    return WinHttpQueryHeaders(request,
+                               WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                               WINHTTP_HEADER_NAME_BY_INDEX, &status_code, &status_size,
+                               WINHTTP_NO_HEADER_INDEX);
+}
+
+std::uint64_t parse_content_range_total(const wchar_t* value) {
+    const wchar_t* slash = wcsrchr(value, L'/');
+    if (!slash || slash[1] == L'*') {
+        return 0;
+    }
+    return _wtoi64(slash + 1);
+}
+
+std::uint64_t query_content_length(HINTERNET request) {
+    wchar_t length_text[64]{};
+    DWORD length_size = sizeof(length_text);
+    if (WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH,
+                            WINHTTP_HEADER_NAME_BY_INDEX, length_text, &length_size,
+                            WINHTTP_NO_HEADER_INDEX)) {
+        return _wtoi64(length_text);
+    }
+    return 0;
+}
+
+RangeProbe probe_range_support(const UrlParts& parts, int timeout_seconds) {
+    RangeProbe probe;
+    InternetHandle session;
+    InternetHandle connect;
+    InternetHandle request;
+    if (!create_request(parts, timeout_seconds, session, connect, request, L"GET")) {
+        return probe;
+    }
+
+    const wchar_t range_header[] = L"Range: bytes=0-0\r\n";
+    if (!WinHttpSendRequest(request.value, range_header,
+                            static_cast<DWORD>(wcslen(range_header)),
+                            WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+        !WinHttpReceiveResponse(request.value, nullptr)) {
+        return probe;
+    }
+
+    DWORD status_code = 0;
+    if (!query_status_code(request.value, status_code) || status_code != 206) {
+        return probe;
+    }
+
+    wchar_t content_range[128]{};
+    DWORD content_range_size = sizeof(content_range);
+    if (WinHttpQueryHeaders(request.value, WINHTTP_QUERY_CONTENT_RANGE,
+                            WINHTTP_HEADER_NAME_BY_INDEX, content_range, &content_range_size,
+                            WINHTTP_NO_HEADER_INDEX)) {
+        probe.total_size = parse_content_range_total(content_range);
+    }
+    if (probe.total_size == 0) {
+        probe.total_size = query_content_length(request.value);
+    }
+
+    probe.supported = probe.total_size > 0;
+    return probe;
+}
+
+std::wstring part_path_for_index(int index) {
+    wchar_t temp_path[MAX_PATH]{};
+    DWORD length = GetTempPathW(MAX_PATH, temp_path);
+    std::wstring directory = length > 0 ? std::wstring(temp_path, length) : L".\\";
+    directory += L"Updater";
+    CreateDirectoryW(directory.c_str(), nullptr);
+    return directory + L"\\part-" + std::to_wstring(index) + L".tmp";
+}
+
+void cleanup_parts(const std::vector<DownloadPart>& parts) {
+    for (const auto& part : parts) {
+        DeleteFileW(part_path_for_index(part.index).c_str());
+    }
+}
+
+bool append_file_to_output(const std::wstring& part_path, HANDLE output) {
+    FileHandle input{CreateFileW(part_path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+    if (input.value == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+
+    std::array<char, 64 * 1024> buffer{};
+    while (true) {
+        DWORD read = 0;
+        if (!ReadFile(input.value, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr)) {
+            return false;
+        }
+        if (read == 0) {
+            return true;
+        }
+        DWORD written = 0;
+        if (!WriteFile(output, buffer.data(), read, &written, nullptr) || written != read) {
+            return false;
+        }
+    }
+}
+
+bool merge_parts(const std::vector<DownloadPart>& parts, const std::wstring& output_path) {
+    FileHandle output{CreateFileW(output_path.c_str(), GENERIC_WRITE, 0, nullptr,
+                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)};
+    if (output.value == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+
+    for (const auto& part : parts) {
+        if (!append_file_to_output(part_path_for_index(part.index), output.value)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool download_range(const UrlParts& parts,
+                    const DownloadPart& part,
+                    int timeout_seconds,
+                    std::atomic<unsigned long long>& downloaded,
+                    std::atomic<bool>& failed) {
+    InternetHandle session;
+    InternetHandle connect;
+    InternetHandle request;
+    if (!create_request(parts, timeout_seconds, session, connect, request, L"GET")) {
+        failed = true;
+        return false;
+    }
+
+    wchar_t header[128]{};
+    swprintf(header, 128, L"Range: bytes=%llu-%llu\r\n",
+             static_cast<unsigned long long>(part.start),
+             static_cast<unsigned long long>(part.end));
+
+    if (!WinHttpSendRequest(request.value, header, static_cast<DWORD>(wcslen(header)),
+                            WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+        !WinHttpReceiveResponse(request.value, nullptr)) {
+        failed = true;
+        return false;
+    }
+
+    DWORD status_code = 0;
+    if (!query_status_code(request.value, status_code) || status_code != 206) {
+        failed = true;
+        return false;
+    }
+
+    FileHandle output{CreateFileW(part_path_for_index(part.index).c_str(), GENERIC_WRITE, 0, nullptr,
+                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)};
+    if (output.value == INVALID_HANDLE_VALUE) {
+        failed = true;
+        return false;
+    }
+
+    std::array<char, 64 * 1024> buffer{};
+    unsigned long long expected = part.end - part.start + 1;
+    unsigned long long part_downloaded = 0;
+    while (!failed.load() && part_downloaded < expected) {
+        DWORD available = 0;
+        if (!WinHttpQueryDataAvailable(request.value, &available)) {
+            failed = true;
+            return false;
+        }
+        if (available == 0) {
+            break;
+        }
+        while (available > 0 && !failed.load() && part_downloaded < expected) {
+            DWORD remaining = static_cast<DWORD>(std::min<unsigned long long>(
+                available, expected - part_downloaded));
+            DWORD chunk = std::min<DWORD>(remaining, static_cast<DWORD>(buffer.size()));
+            DWORD read = 0;
+            if (!WinHttpReadData(request.value, buffer.data(), chunk, &read)) {
+                failed = true;
+                return false;
+            }
+            if (read == 0) {
+                break;
+            }
+            DWORD written = 0;
+            if (!WriteFile(output.value, buffer.data(), read, &written, nullptr) || written != read) {
+                failed = true;
+                return false;
+            }
+            part_downloaded += read;
+            downloaded += read;
+            available -= read;
+        }
+    }
+
+    if (failed.load() || part_downloaded != expected) {
+        failed = true;
+        return false;
+    }
+    return true;
+}
+
+bool download_file_single_threaded(const UrlParts& parts,
+                                   const std::wstring& output_path,
+                                   int timeout_seconds,
+                                   ProgressUi& ui,
+                                   std::uint64_t known_total_size) {
+    InternetHandle session;
+    InternetHandle connect;
+    InternetHandle request;
+    if (!create_request(parts, timeout_seconds, session, connect, request, L"GET")) {
+        log_line(L"下载失败：创建请求失败");
         return false;
     }
 
@@ -111,24 +323,14 @@ bool download_file(const std::wstring& url,
     }
 
     DWORD status_code = 0;
-    DWORD status_size = sizeof(status_code);
-    WinHttpQueryHeaders(request.value,
-                        WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                        WINHTTP_HEADER_NAME_BY_INDEX, &status_code, &status_size,
-                        WINHTTP_NO_HEADER_INDEX);
-    if (status_code < 200 || status_code >= 300) {
+    if (!query_status_code(request.value, status_code) || status_code < 200 || status_code >= 300) {
         log_line(L"下载失败：HTTP 状态码异常");
         return false;
     }
 
-    unsigned long long total_size = 0;
-    wchar_t length_text[64]{};
-    DWORD length_size = sizeof(length_text);
-    if (WinHttpQueryHeaders(request.value, WINHTTP_QUERY_CONTENT_LENGTH,
-                            WINHTTP_HEADER_NAME_BY_INDEX, length_text, &length_size,
-                            WINHTTP_NO_HEADER_INDEX)) {
-        total_size = _wtoi64(length_text);
-    }
+    std::uint64_t total_size = known_total_size != UnknownTotalSize
+        ? known_total_size
+        : query_content_length(request.value);
 
     FileHandle output{CreateFileW(output_path.c_str(), GENERIC_WRITE, 0, nullptr,
                                   CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)};
@@ -178,6 +380,109 @@ bool download_file(const std::wstring& url,
     }
 
     ui.set_progress(100);
-    log_line(L"下载完成");
+    log_line(L"单线程下载完成");
     return true;
+}
+
+bool download_file_multithreaded(const UrlParts& parts,
+                                 const std::wstring& output_path,
+                                 int timeout_seconds,
+                                 ProgressUi& ui,
+                                 std::uint64_t total_size) {
+    auto download_parts = split_download_parts(total_size, MaxDownloadThreads);
+    if (download_parts.empty()) {
+        return false;
+    }
+
+    cleanup_parts(download_parts);
+    DeleteFileW(output_path.c_str());
+
+    std::atomic<unsigned long long> downloaded{0};
+    std::atomic<bool> failed{false};
+    std::vector<std::thread> threads;
+    threads.reserve(download_parts.size());
+
+    ui.set_status(L"正在多线程下载...");
+    for (const auto& part : download_parts) {
+        threads.emplace_back([&, part]() {
+            download_range(parts, part, timeout_seconds, downloaded, failed);
+        });
+    }
+
+    while (!failed.load() && !ui.cancelled()) {
+        bool all_done = true;
+        for (auto& thread : threads) {
+            if (thread.joinable()) {
+                all_done = false;
+                break;
+            }
+        }
+        ui.set_progress(static_cast<int>((downloaded.load() * 100) / total_size));
+        Sleep(100);
+
+        all_done = true;
+        for (auto& thread : threads) {
+            if (thread.joinable()) {
+                DWORD result = WaitForSingleObject(reinterpret_cast<HANDLE>(thread.native_handle()), 0);
+                if (result == WAIT_TIMEOUT) {
+                    all_done = false;
+                }
+            }
+        }
+        if (all_done) {
+            break;
+        }
+    }
+
+    if (ui.cancelled()) {
+        failed = true;
+    }
+
+    for (auto& thread : threads) {
+        if (thread.joinable()) {
+            thread.join();
+        }
+    }
+
+    if (failed.load()) {
+        cleanup_parts(download_parts);
+        log_line(L"多线程下载失败");
+        return false;
+    }
+
+    ui.set_status(L"正在合并分片...");
+    if (!merge_parts(download_parts, output_path)) {
+        cleanup_parts(download_parts);
+        DeleteFileW(output_path.c_str());
+        log_line(L"分片合并失败");
+        return false;
+    }
+
+    cleanup_parts(download_parts);
+    ui.set_progress(100);
+    log_line(L"多线程下载完成");
+    return true;
+}
+
+}  // namespace
+
+bool download_file(const std::wstring& url,
+                   const std::wstring& output_path,
+                   int timeout_seconds,
+                   ProgressUi& ui) {
+    UrlParts parts;
+    if (!parse_url(url, parts)) {
+        log_line(L"下载失败：URL 无效");
+        return false;
+    }
+
+    ui.set_status(L"连接服务器...");
+    RangeProbe probe = probe_range_support(parts, timeout_seconds);
+    if (should_use_multithreaded_download(probe.supported, probe.total_size)) {
+        log_line(L"启用多线程下载，总大小：" + std::to_wstring(probe.total_size));
+        return download_file_multithreaded(parts, output_path, timeout_seconds, ui, probe.total_size);
+    }
+
+    log_line(L"使用单线程下载");
+    return download_file_single_threaded(parts, output_path, timeout_seconds, ui, UnknownTotalSize);
 }

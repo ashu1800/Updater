@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_library(updater_core
     src/args.cpp
+    src/download_plan.cpp
     src/hash.cpp
     src/log.cpp
 )
@@ -28,6 +29,7 @@ target_compile_definitions(updater PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN 
 
 add_executable(updater_tests
     tests/test_args.cpp
+    tests/test_download_plan.cpp
     tests/test_hash.cpp
     tests/test_main.cpp
 )
