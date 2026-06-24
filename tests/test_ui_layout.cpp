@@ -1,18 +1,41 @@
 #include "test_framework.h"
 #include "ui_layout.h"
 
-TEST(cancel_button_fits_inside_client_area) {
-    RECT button = cancel_button_rect();
+namespace {
 
-    ASSERT_TRUE(button.left >= 0);
-    ASSERT_TRUE(button.top >= 0);
-    ASSERT_TRUE(button.right <= UpdaterClientWidth);
-    ASSERT_TRUE(button.bottom <= UpdaterClientHeight);
+void assert_rect_inside_client(RECT rect) {
+    ASSERT_TRUE(rect.left >= 0);
+    ASSERT_TRUE(rect.top >= 0);
+    ASSERT_TRUE(rect.right <= UpdaterClientWidth);
+    ASSERT_TRUE(rect.bottom <= UpdaterClientHeight);
+    ASSERT_TRUE(rect.right > rect.left);
+    ASSERT_TRUE(rect.bottom > rect.top);
 }
 
-TEST(window_size_is_larger_than_client_area) {
+}  // namespace
+
+TEST(scifi_ui_uses_large_client_area) {
+    ASSERT_EQ(720, UpdaterClientWidth);
+    ASSERT_EQ(480, UpdaterClientHeight);
+}
+
+TEST(scifi_ui_controls_fit_inside_client_area) {
+    assert_rect_inside_client(close_button_rect());
+    assert_rect_inside_client(cancel_button_rect());
+    assert_rect_inside_client(progress_rect());
+    assert_rect_inside_client(info_card_rect());
+}
+
+TEST(cancel_button_meets_minimum_hit_target) {
+    RECT button = cancel_button_rect();
+
+    ASSERT_TRUE(button.right - button.left >= 44);
+    ASSERT_TRUE(button.bottom - button.top >= 34);
+}
+
+TEST(borderless_window_size_matches_client_area) {
     SIZE size = updater_window_size_for_client();
 
-    ASSERT_TRUE(size.cx > UpdaterClientWidth);
-    ASSERT_TRUE(size.cy > UpdaterClientHeight);
+    ASSERT_EQ(UpdaterClientWidth, size.cx);
+    ASSERT_EQ(UpdaterClientHeight, size.cy);
 }
