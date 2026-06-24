@@ -23,7 +23,6 @@ private:
     static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
     void paint(HDC device_context);
     void request_repaint(bool immediate);
-    bool is_cancel_button_point(POINT point) const;
     bool is_close_button_point(POINT point) const;
 
     std::wstring title_;
@@ -38,7 +37,5 @@ private:
     std::uint64_t total_size_ = 0;
     int progress_percent_ = 0;
     bool cancelled_ = false;
-    bool cancel_hovered_ = false;
     bool close_hovered_ = false;
-    bool cancel_pressed_ = false;
 };

@@ -304,21 +304,6 @@ void draw_progress_bar(Graphics& graphics, int percent, Font& font) {
                      StringAlignmentCenter, StringAlignmentCenter);
 }
 
-void draw_cancel_button(Graphics& graphics, const RECT& button_rect, bool hovered, bool pressed, bool disabled, Font& font) {
-    RectF button = rectf(button_rect);
-    Color border = disabled ? argb(255, 95, 67, 83) : (pressed ? argb(255, 255, 139, 122) : danger_color());
-    Color fill = hovered && !disabled ? argb(255, 33, 24, 52) : argb(255, 13, 24, 55);
-    fill_round_rect(graphics, button, 18.0f, fill, border);
-    stroke_round_rect(graphics, rectf(button.X + 1.0f, button.Y + 1.0f, button.X + button.Width - 1.0f, button.Y + button.Height - 1.0f),
-                      17.0f, argb(110, 47, 58, 105), 1.0f);
-    float center_y = button.Y + button.Height / 2.0f;
-    float icon_x = button.X + 28.0f;
-    draw_line(graphics, icon_x - 6.0f, center_y - 6.0f, icon_x + 6.0f, center_y + 6.0f, border, 2.0f);
-    draw_line(graphics, icon_x + 6.0f, center_y - 6.0f, icon_x - 6.0f, center_y + 6.0f, border, 2.0f);
-    draw_text(graphics, L"取消", rectf(button.X + 48.0f, button.Y - 1.0f, button.X + button.Width - 14.0f, button.Y + button.Height),
-              font, border, StringAlignmentNear, StringAlignmentCenter);
-}
-
 struct MemoryDc {
     HDC dc = nullptr;
     HBITMAP bitmap = nullptr;
@@ -435,7 +420,7 @@ void ProgressUi::set_file_info(const std::wstring& name, std::uint64_t total_siz
         file_name_ = name;
     }
     total_size_ = total_size;
-    file_size_ = format_download_size_progress(downloaded_bytes_, total_size_);
+    file_size_ = format_compact_download_size_progress(downloaded_bytes_, total_size_);
     request_repaint(true);
     pump();
 }
@@ -449,7 +434,7 @@ void ProgressUi::set_download_stats(std::uint64_t downloaded, std::uint64_t tota
         total_size_ = total_size;
         set_progress(percentage_from_bytes(downloaded, total_size));
     }
-    file_size_ = format_download_size_progress(downloaded_bytes_, total_size_);
+    file_size_ = format_compact_download_size_progress(downloaded_bytes_, total_size_);
     if (download_started_at_ > 0) {
         ULONGLONG elapsed = GetTickCount() - download_started_at_;
         if (elapsed > 0) {
@@ -475,8 +460,6 @@ bool ProgressUi::cancelled() const {
 
 void ProgressUi::request_cancel() {
     cancelled_ = true;
-    cancel_pressed_ = false;
-    cancel_hovered_ = false;
     request_repaint(true);
     pump();
 }
@@ -536,10 +519,8 @@ void ProgressUi::paint(HDC device_context) {
     draw_line(graphics, 286, 390, 286, 426, argb(255, 48, 75, 144));
     draw_small_file_size_icon(graphics, 306, 396);
     draw_text(graphics, L"文件大小", rectf(340, 386, 446, 404), body_font, muted_color(), StringAlignmentNear);
-    draw_text(graphics, file_size_, rectf(340, 410, 500, 434), number_font, argb(255, 202, 219, 255),
+    draw_text(graphics, file_size_, rectf(340, 410, 626, 434), number_font, argb(255, 202, 219, 255),
               StringAlignmentNear, StringAlignmentNear, true);
-
-    draw_cancel_button(graphics, cancel_button_rect(), cancel_hovered_, cancel_pressed_, cancelled_, title_font);
 
     RECT close = close_button_rect();
     Color close_color = close_hovered_ ? argb(255, 255, 112, 104) : argb(255, 138, 166, 220);
@@ -563,11 +544,6 @@ void ProgressUi::request_repaint(bool immediate) {
     }
 }
 
-bool ProgressUi::is_cancel_button_point(POINT point) const {
-    RECT button = cancel_button_rect();
-    return PtInRect(&button, point) != 0;
-}
-
 bool ProgressUi::is_close_button_point(POINT point) const {
     RECT button = close_button_rect();
     return PtInRect(&button, point) != 0;
@@ -587,10 +563,8 @@ LRESULT CALLBACK ProgressUi::window_proc(HWND hwnd, UINT message, WPARAM wparam,
     }
     if (self && message == WM_MOUSEMOVE) {
         POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-        bool hovered = self->is_cancel_button_point(point) && !self->cancelled_;
         bool close_hovered = self->is_close_button_point(point);
-        if (hovered != self->cancel_hovered_ || close_hovered != self->close_hovered_) {
-            self->cancel_hovered_ = hovered;
+        if (close_hovered != self->close_hovered_) {
             self->close_hovered_ = close_hovered;
             TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT), TME_LEAVE, hwnd, 0};
             TrackMouseEvent(&track);
@@ -599,9 +573,7 @@ LRESULT CALLBACK ProgressUi::window_proc(HWND hwnd, UINT message, WPARAM wparam,
         return 0;
     }
     if (self && message == WM_MOUSELEAVE) {
-        self->cancel_hovered_ = false;
         self->close_hovered_ = false;
-        self->cancel_pressed_ = false;
         self->request_repaint(true);
         return 0;
     }
@@ -611,25 +583,12 @@ LRESULT CALLBACK ProgressUi::window_proc(HWND hwnd, UINT message, WPARAM wparam,
             self->request_cancel();
             return 0;
         }
-        if (!self->cancelled_ && self->is_cancel_button_point(point)) {
-            self->cancel_pressed_ = true;
-            SetCapture(hwnd);
-            self->request_repaint(true);
-            return 0;
-        }
         ReleaseCapture();
         SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
         return 0;
     }
     if (self && message == WM_LBUTTONUP) {
-        POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-        bool clicked = self->cancel_pressed_ && self->is_cancel_button_point(point);
-        self->cancel_pressed_ = false;
         ReleaseCapture();
-        if (clicked && !self->cancelled_) {
-            self->request_cancel();
-            return 0;
-        }
         self->request_repaint(true);
         return 0;
     }

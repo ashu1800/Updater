@@ -21,16 +21,15 @@ TEST(scifi_ui_uses_large_client_area) {
 
 TEST(scifi_ui_controls_fit_inside_client_area) {
     assert_rect_inside_client(close_button_rect());
-    assert_rect_inside_client(cancel_button_rect());
     assert_rect_inside_client(progress_rect());
     assert_rect_inside_client(info_card_rect());
 }
 
-TEST(cancel_button_meets_minimum_hit_target) {
-    RECT button = cancel_button_rect();
+TEST(close_button_remains_available_after_cancel_button_removal) {
+    RECT button = close_button_rect();
 
-    ASSERT_TRUE(button.right - button.left >= 112);
-    ASSERT_TRUE(button.bottom - button.top >= 34);
+    ASSERT_TRUE(button.right - button.left >= 28);
+    ASSERT_TRUE(button.bottom - button.top >= 28);
 }
 
 TEST(info_card_keeps_comfortable_window_margins) {
@@ -39,14 +38,6 @@ TEST(info_card_keeps_comfortable_window_margins) {
     ASSERT_TRUE(card.left >= 56);
     ASSERT_TRUE(UpdaterClientWidth - card.right >= 56);
     ASSERT_TRUE(UpdaterClientHeight - card.bottom >= 32);
-}
-
-TEST(cancel_button_keeps_padding_inside_info_card) {
-    RECT card = info_card_rect();
-    RECT button = cancel_button_rect();
-
-    ASSERT_TRUE(button.right <= card.right - 24);
-    ASSERT_TRUE(button.bottom <= card.bottom - 20);
 }
 
 TEST(progress_bar_leaves_room_for_percentage_badge) {

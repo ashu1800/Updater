@@ -33,6 +33,44 @@ std::wstring format_download_size_progress(std::uint64_t downloaded, std::uint64
     return format_file_size(downloaded) + L" / " + total;
 }
 
+std::wstring format_compact_file_size(std::uint64_t bytes) {
+    constexpr std::uint64_t KB = 1024;
+    constexpr std::uint64_t MB = 1024 * 1024;
+    constexpr std::uint64_t GB = 1024 * 1024 * 1024;
+    if (bytes < KB) {
+        return std::to_wstring(bytes) + L" B";
+    }
+
+    const wchar_t* suffix = L"KB";
+    std::uint64_t unit = KB;
+    if (bytes >= GB) {
+        suffix = L"GB";
+        unit = GB;
+    } else if (bytes >= MB) {
+        suffix = L"MB";
+        unit = MB;
+    }
+
+    std::uint64_t rounded_tenths = (bytes * 10 + unit / 2) / unit;
+    std::uint64_t whole = rounded_tenths / 10;
+    std::uint64_t decimal = rounded_tenths % 10;
+    wchar_t buffer[64]{};
+    if (decimal == 0) {
+        swprintf(buffer, 64, L"%llu %ls", static_cast<unsigned long long>(whole), suffix);
+    } else {
+        swprintf(buffer, 64, L"%llu.%llu %ls",
+                 static_cast<unsigned long long>(whole),
+                 static_cast<unsigned long long>(decimal),
+                 suffix);
+    }
+    return buffer;
+}
+
+std::wstring format_compact_download_size_progress(std::uint64_t downloaded, std::uint64_t total_size) {
+    std::wstring total = total_size > 0 ? format_compact_file_size(total_size) : L"未知";
+    return format_compact_file_size(downloaded) + L" / " + total;
+}
+
 std::wstring format_download_speed(double bytes_per_second) {
     constexpr double KB = 1024.0;
     constexpr double MB = 1024.0 * 1024.0;

@@ -4,10 +4,6 @@ RECT progress_rect() {
     return RECT{88, 336, 560, 366};
 }
 
-RECT cancel_button_rect() {
-    return RECT{508, 388, 620, 424};
-}
-
 RECT close_button_rect() {
     return RECT{676, 16, 704, 44};
 }
