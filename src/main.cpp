@@ -29,8 +29,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     const UpdaterOptions& options = parsed.options;
     log_line(L"更新开始：" + options.target);
 
-    if (!ensure_admin_or_relaunch(options)) {
-        return static_cast<int>(ExitCode::Success);
+    ElevationResult elevation = ensure_admin_or_relaunch(options);
+    if (!elevation.should_continue) {
+        return static_cast<int>(elevation.exit_code);
     }
 
     ProgressUi ui(options.title);

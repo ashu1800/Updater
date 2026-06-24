@@ -88,3 +88,19 @@ TEST(parse_accepts_optional_arguments) {
     ASSERT_EQ(std::wstring(L"Test Updater"), result.options.title);
     ASSERT_EQ(30, result.options.timeout_seconds);
 }
+
+TEST(build_argument_string_preserves_switch_like_args) {
+    UpdaterOptions options;
+    options.url = L"https://example.com/app.exe";
+    options.sha256 = L"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    options.target = L"C:\\Program Files\\App\\app.exe";
+    options.launch = L"C:\\Program Files\\App\\app.exe";
+    options.launch_args = L"--updated --path=\"C:\\Program Files\\App\"";
+    options.title = L"Test Updater";
+    options.timeout_seconds = 30;
+
+    auto command_line = build_argument_string(options, true);
+
+    ASSERT_TRUE(command_line.find(L"--args \"--updated --path=\\\"C:\\\\Program Files\\\\App\\\"\"") != std::wstring::npos);
+    ASSERT_TRUE(command_line.find(L"--elevated-child") != std::wstring::npos);
+}

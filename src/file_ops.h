@@ -6,7 +6,7 @@
 #include <string>
 
 std::wstring temp_download_path();
-bool ensure_admin_or_relaunch(const UpdaterOptions& options);
+ElevationResult ensure_admin_or_relaunch(const UpdaterOptions& options);
 ExitCode replace_target(const std::wstring& downloaded_path,
                         const std::wstring& target_path,
                         ProgressUi& ui);

@@ -36,6 +36,7 @@ target_link_libraries(updater_tests PRIVATE updater_core)
 target_compile_definitions(updater_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
 if (MSVC)
+    set(CMAKE_CXX_USE_RESPONSE_FILE_FOR_INCLUDES OFF)
     target_compile_options(updater_core PRIVATE /utf-8)
     target_compile_options(updater_tests PRIVATE /utf-8)
     target_compile_options(updater PRIVATE /utf-8)

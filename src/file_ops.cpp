@@ -7,15 +7,37 @@
 
 namespace {
 
-bool needs_elevation_for_write(const std::wstring& path) {
-    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) {
-        DWORD error = GetLastError();
-        return error == ERROR_ACCESS_DENIED;
+bool split_parent_directory(const std::wstring& path, std::wstring& parent) {
+    size_t slash = path.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) {
+        parent = L".";
+        return true;
     }
-    CloseHandle(file);
-    return false;
+    if (slash == 0 || (slash == 2 && path[1] == L':')) {
+        parent = path.substr(0, slash + 1);
+        return true;
+    }
+    parent = path.substr(0, slash);
+    return true;
+}
+
+bool directory_allows_create(const std::wstring& target_path) {
+    std::wstring parent;
+    split_parent_directory(target_path, parent);
+
+    wchar_t temp_name[MAX_PATH]{};
+    if (!GetTempFileNameW(parent.c_str(), L"upd", 0, temp_name)) {
+        return false;
+    }
+
+    HANDLE file = CreateFileW(temp_name, GENERIC_WRITE, 0, nullptr,
+                              CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_ATTRIBUTE_NORMAL,
+                              nullptr);
+    if (file != INVALID_HANDLE_VALUE) {
+        CloseHandle(file);
+    }
+    DeleteFileW(temp_name);
+    return file != INVALID_HANDLE_VALUE;
 }
 
 std::wstring backup_path(const std::wstring& target_path) {
@@ -33,13 +55,16 @@ std::wstring temp_download_path() {
     return directory + L"\\download.tmp";
 }
 
-bool ensure_admin_or_relaunch(const UpdaterOptions& options) {
-    if (options.elevated_child || !needs_elevation_for_write(options.target)) {
-        return true;
+ElevationResult ensure_admin_or_relaunch(const UpdaterOptions& options) {
+    if (options.elevated_child || directory_allows_create(options.target)) {
+        return {true, ExitCode::Success};
     }
 
     wchar_t exe_path[MAX_PATH]{};
-    GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
+    if (!GetModuleFileNameW(nullptr, exe_path, MAX_PATH)) {
+        log_line(L"获取更新器路径失败");
+        return {false, ExitCode::ReplaceFailed};
+    }
     std::wstring arguments = build_argument_string(options, true);
 
     SHELLEXECUTEINFOW execute{};
@@ -52,13 +77,20 @@ bool ensure_admin_or_relaunch(const UpdaterOptions& options) {
 
     if (!ShellExecuteExW(&execute)) {
         log_line(L"提权重启失败");
-        return false;
+        return {false, ExitCode::ReplaceFailed};
     }
+
+    ExitCode child_exit_code = ExitCode::ReplaceFailed;
     if (execute.hProcess) {
+        WaitForSingleObject(execute.hProcess, INFINITE);
+        DWORD raw_exit_code = static_cast<DWORD>(ExitCode::ReplaceFailed);
+        if (GetExitCodeProcess(execute.hProcess, &raw_exit_code)) {
+            child_exit_code = static_cast<ExitCode>(raw_exit_code);
+        }
         CloseHandle(execute.hProcess);
     }
-    log_line(L"已请求管理员权限重启");
-    return false;
+    log_line(L"管理员权限子进程已结束");
+    return {false, child_exit_code};
 }
 
 ExitCode replace_target(const std::wstring& downloaded_path,
@@ -66,7 +98,6 @@ ExitCode replace_target(const std::wstring& downloaded_path,
                         ProgressUi& ui) {
     ui.set_status(L"正在备份旧版本...");
     std::wstring backup = backup_path(target_path);
-    DeleteFileW(backup.c_str());
 
     for (int attempt = 0; attempt < 30; ++attempt) {
         if (MoveFileExW(target_path.c_str(), backup.c_str(), MOVEFILE_REPLACE_EXISTING)) {

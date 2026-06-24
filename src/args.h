@@ -12,6 +12,11 @@ enum class ExitCode : int {
     LaunchFailed = 60,
 };
 
+struct ElevationResult {
+    bool should_continue = true;
+    ExitCode exit_code = ExitCode::Success;
+};
+
 struct UpdaterOptions {
     std::wstring url;
     std::wstring sha256;

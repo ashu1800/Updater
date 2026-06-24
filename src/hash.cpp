@@ -27,6 +27,15 @@ struct HashHandle {
     }
 };
 
+struct FileHandle {
+    HANDLE value = INVALID_HANDLE_VALUE;
+    ~FileHandle() {
+        if (value != INVALID_HANDLE_VALUE) {
+            CloseHandle(value);
+        }
+    }
+};
+
 void check_status(NTSTATUS status, const char* message) {
     if (status < 0) {
         throw std::runtime_error(message);
@@ -47,9 +56,10 @@ std::wstring to_hex(const unsigned char* bytes, size_t size) {
 }  // namespace
 
 std::wstring sha256_file_hex(const std::wstring& path) {
-    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) {
+    FileHandle file{CreateFileW(path.c_str(), GENERIC_READ,
+                                FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+    if (file.value == INVALID_HANDLE_VALUE) {
         throw std::runtime_error("failed to open file for hashing");
     }
 
@@ -73,8 +83,7 @@ std::wstring sha256_file_hex(const std::wstring& path) {
     std::array<char, 64 * 1024> buffer{};
     while (true) {
         DWORD read = 0;
-        if (!ReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr)) {
-            CloseHandle(file);
+        if (!ReadFile(file.value, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr)) {
             throw std::runtime_error("failed to read file for hashing");
         }
         if (read == 0) {
@@ -86,7 +95,6 @@ std::wstring sha256_file_hex(const std::wstring& path) {
                          "failed to hash data");
         }
     }
-    CloseHandle(file);
 
     std::array<unsigned char, 32> digest{};
     check_status(BCryptFinishHash(hash.value, digest.data(), static_cast<ULONG>(digest.size()), 0),

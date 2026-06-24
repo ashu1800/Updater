@@ -28,6 +28,15 @@ struct InternetHandle {
     }
 };
 
+struct FileHandle {
+    HANDLE value = INVALID_HANDLE_VALUE;
+    ~FileHandle() {
+        if (value != INVALID_HANDLE_VALUE) {
+            CloseHandle(value);
+        }
+    }
+};
+
 bool parse_url(const std::wstring& url, UrlParts& parts) {
     URL_COMPONENTS components{};
     components.dwStructSize = sizeof(components);
@@ -121,9 +130,9 @@ bool download_file(const std::wstring& url,
         total_size = _wtoi64(length_text);
     }
 
-    HANDLE output = CreateFileW(output_path.c_str(), GENERIC_WRITE, 0, nullptr,
-                                CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (output == INVALID_HANDLE_VALUE) {
+    FileHandle output{CreateFileW(output_path.c_str(), GENERIC_WRITE, 0, nullptr,
+                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)};
+    if (output.value == INVALID_HANDLE_VALUE) {
         log_line(L"下载失败：无法写入临时文件");
         return false;
     }
@@ -144,7 +153,6 @@ bool download_file(const std::wstring& url,
             DWORD chunk = std::min<DWORD>(available, static_cast<DWORD>(buffer.size()));
             DWORD read = 0;
             if (!WinHttpReadData(request.value, buffer.data(), chunk, &read)) {
-                CloseHandle(output);
                 log_line(L"下载失败：读取数据失败");
                 return false;
             }
@@ -152,8 +160,7 @@ bool download_file(const std::wstring& url,
                 break;
             }
             DWORD written = 0;
-            if (!WriteFile(output, buffer.data(), read, &written, nullptr) || written != read) {
-                CloseHandle(output);
+            if (!WriteFile(output.value, buffer.data(), read, &written, nullptr) || written != read) {
                 log_line(L"下载失败：写入临时文件失败");
                 return false;
             }
@@ -166,12 +173,10 @@ bool download_file(const std::wstring& url,
     }
 
     if (ui.cancelled()) {
-        CloseHandle(output);
         log_line(L"下载取消");
         return false;
     }
 
-    CloseHandle(output);
     ui.set_progress(100);
     log_line(L"下载完成");
     return true;
