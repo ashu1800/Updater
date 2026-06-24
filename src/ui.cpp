@@ -113,6 +113,10 @@ struct MemoryDc {
         }
     }
 
+    bool valid() const {
+        return dc && bitmap && old_bitmap;
+    }
+
     ~MemoryDc() {
         if (old_bitmap) {
             SelectObject(dc, old_bitmap);
@@ -178,7 +182,7 @@ void ProgressUi::set_status(const std::wstring& text) {
 
 void ProgressUi::set_progress(int percent) {
     progress_percent_ = std::clamp(percent, 0, 100);
-    request_repaint(false);
+    request_repaint(progress_percent_ >= 100);
     pump();
 }
 
@@ -228,7 +232,7 @@ void ProgressUi::paint(HDC device_context) {
     int width = client.right - client.left;
     int height = client.bottom - client.top;
     MemoryDc buffer(device_context, width, height);
-    HDC paint_dc = buffer.dc ? buffer.dc : device_context;
+    HDC paint_dc = buffer.valid() ? buffer.dc : device_context;
     fill_rect(paint_dc, client, ColorBackground);
 
     RECT status_rect{24, 18, 436, 46};
@@ -269,7 +273,7 @@ void ProgressUi::paint(HDC device_context) {
     draw_text(paint_dc, L"取消", button, body_font_, RGB(255, 255, 255),
               DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-    if (buffer.dc) {
+    if (buffer.valid()) {
         BitBlt(device_context, 0, 0, width, height, buffer.dc, 0, 0, SRCCOPY);
     }
 }

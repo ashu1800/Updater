@@ -65,7 +65,15 @@ def run_server(payload, support_range, omit_content_range=False, content_disposi
     return server
 
 
-def run_case(updater, support_range, omit_content_range=False, use_md5=False, bad_md5=False):
+def run_case(
+    updater,
+    support_range,
+    omit_content_range=False,
+    use_md5=False,
+    bad_md5=False,
+    use_sha256=True,
+    bad_sha256=False,
+):
     payload = (b"0123456789abcdef" * 320 * 1024) + b"tail"
     server = run_server(payload, support_range, omit_content_range, 'attachment; filename="HeaderApp.exe"')
     try:
@@ -91,21 +99,21 @@ def run_case(updater, support_range, omit_content_range=False, use_md5=False, ba
                 "--timeout",
                 "30",
             ]
+            if use_sha256:
+                command.extend(["--sha256", "0" * 64 if bad_sha256 else sha256])
             if use_md5:
                 command.extend(["--md5", "0" * 32 if bad_md5 else md5])
-            else:
-                command.extend(["--sha256", sha256])
             result = subprocess.run(
                 command,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=60,
             )
-            if bad_md5:
+            if bad_md5 or bad_sha256:
                 if result.returncode != 30:
-                    raise AssertionError(f"bad md5 returned {result.returncode}")
+                    raise AssertionError(f"bad hash returned {result.returncode}")
                 if old_target.read_bytes() != b"old":
-                    raise AssertionError("target changed after bad md5")
+                    raise AssertionError("target changed after bad hash")
                 return
             if result.returncode != 0:
                 raise AssertionError(f"updater returned {result.returncode}")
@@ -124,8 +132,11 @@ def main():
     run_case(updater, support_range=True)
     run_case(updater, support_range=False)
     run_case(updater, support_range=True, omit_content_range=True)
+    run_case(updater, support_range=True, use_md5=True, use_sha256=False)
     run_case(updater, support_range=True, use_md5=True)
-    run_case(updater, support_range=False, use_md5=True, bad_md5=True)
+    run_case(updater, support_range=False, use_md5=True, bad_md5=True, use_sha256=False)
+    run_case(updater, support_range=True, use_md5=True, bad_md5=True)
+    run_case(updater, support_range=True, use_md5=True, bad_sha256=True)
     return 0
 
 
