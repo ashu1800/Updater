@@ -4,7 +4,6 @@
 #include "ui_layout.h"
 
 #include <algorithm>
-#include <cmath>
 #include <windowsx.h>
 
 namespace {
@@ -373,6 +372,14 @@ bool ProgressUi::cancelled() const {
     return cancelled_;
 }
 
+void ProgressUi::request_cancel() {
+    cancelled_ = true;
+    cancel_pressed_ = false;
+    cancel_hovered_ = false;
+    request_repaint(true);
+    pump();
+}
+
 void ProgressUi::paint(HDC device_context) {
     RECT client{};
     GetClientRect(window_, &client);
@@ -467,9 +474,7 @@ LRESULT CALLBACK ProgressUi::window_proc(HWND hwnd, UINT message, WPARAM wparam,
     }
 
     if (self && message == WM_CLOSE) {
-        self->cancelled_ = true;
-        self->cancel_pressed_ = false;
-        self->request_repaint(true);
+        self->request_cancel();
         return 0;
     }
     if (self && message == WM_MOUSEMOVE) {
@@ -495,8 +500,7 @@ LRESULT CALLBACK ProgressUi::window_proc(HWND hwnd, UINT message, WPARAM wparam,
     if (self && message == WM_LBUTTONDOWN) {
         POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
         if (self->is_close_button_point(point)) {
-            self->cancelled_ = true;
-            self->request_repaint(true);
+            self->request_cancel();
             return 0;
         }
         if (!self->cancelled_ && self->is_cancel_button_point(point)) {
@@ -515,8 +519,8 @@ LRESULT CALLBACK ProgressUi::window_proc(HWND hwnd, UINT message, WPARAM wparam,
         self->cancel_pressed_ = false;
         ReleaseCapture();
         if (clicked && !self->cancelled_) {
-            self->cancelled_ = true;
-            self->cancel_hovered_ = false;
+            self->request_cancel();
+            return 0;
         }
         self->request_repaint(true);
         return 0;

@@ -11,20 +11,20 @@ add_library(updater_core
     src/download_plan.cpp
     src/hash.cpp
     src/log.cpp
+    src/ui.cpp
     src/ui_format.cpp
     src/ui_layout.cpp
 )
 
 target_include_directories(updater_core PUBLIC src)
 target_compile_definitions(updater_core PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(updater_core PRIVATE bcrypt)
+target_link_libraries(updater_core PRIVATE bcrypt user32 gdi32)
 
 add_executable(updater WIN32
     src/download.cpp
     src/elevation.cpp
     src/file_ops.cpp
     src/main.cpp
-    src/ui.cpp
 )
 
 target_link_libraries(updater PRIVATE updater_core winhttp shell32)
@@ -37,6 +37,7 @@ add_executable(updater_tests
     tests/test_hash.cpp
     tests/test_ui_layout.cpp
     tests/test_ui_format.cpp
+    tests/test_ui.cpp
     tests/test_main.cpp
 )
 

@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cwchar>
+#include <exception>
 #include <thread>
 #include <string>
 #include <vector>
@@ -39,12 +40,24 @@ struct DownloadSession {
     std::wstring id;
 };
 
+struct DownloadProgress {
+    std::atomic<unsigned long long> downloaded{0};
+    std::atomic<bool> cancel_requested{false};
+    std::atomic<bool> failed{false};
+    std::atomic<bool> completed{false};
+};
+
 struct InternetHandle {
     HINTERNET value = nullptr;
-    ~InternetHandle() {
-        if (value) {
-            WinHttpCloseHandle(value);
+    void close() {
+        HINTERNET handle = value;
+        value = nullptr;
+        if (handle) {
+            WinHttpCloseHandle(handle);
         }
+    }
+    ~InternetHandle() {
+        close();
     }
 };
 
@@ -342,12 +355,14 @@ bool download_range(const UrlParts& parts,
 }
 
 bool download_file_single_threaded(const UrlParts& parts,
-                                   const std::wstring& original_url,
-                                   const std::wstring& target_path,
-                                   const std::wstring& output_path,
-                                   int timeout_seconds,
-                                   ProgressUi& ui,
-                                   std::uint64_t known_total_size) {
+                                    const std::wstring& original_url,
+                                    const std::wstring& target_path,
+                                    const std::wstring& output_path,
+                                    int timeout_seconds,
+                                    ProgressUi& ui,
+                                    std::uint64_t known_total_size) {
+    ui.set_status(L"正在下载...");
+
     InternetHandle session;
     InternetHandle connect;
     InternetHandle request;
@@ -356,7 +371,6 @@ bool download_file_single_threaded(const UrlParts& parts,
         return false;
     }
 
-    ui.set_status(L"正在下载...");
     if (!WinHttpSendRequest(request.value, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
                             WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
         !WinHttpReceiveResponse(request.value, nullptr)) {
@@ -385,46 +399,81 @@ bool download_file_single_threaded(const UrlParts& parts,
         return false;
     }
 
+    DownloadProgress progress;
     std::array<char, 64 * 1024> buffer{};
-    unsigned long long downloaded = 0;
-    while (!ui.cancelled()) {
-        DWORD available = 0;
-        if (!WinHttpQueryDataAvailable(request.value, &available)) {
-            log_line(L"下载失败：查询数据失败");
-            return false;
+    HINTERNET request_handle = request.value;
+    std::thread worker([&]() {
+        try {
+            unsigned long long downloaded = 0;
+            while (!progress.cancel_requested.load()) {
+                DWORD available = 0;
+                if (!WinHttpQueryDataAvailable(request_handle, &available)) {
+                    log_line(L"下载失败：查询数据失败");
+                    progress.failed = true;
+                    return;
+                }
+                if (available == 0) {
+                    break;
+                }
+
+                while (available > 0 && !progress.cancel_requested.load()) {
+                    DWORD chunk = std::min<DWORD>(available, static_cast<DWORD>(buffer.size()));
+                    DWORD read = 0;
+                    if (!WinHttpReadData(request_handle, buffer.data(), chunk, &read)) {
+                        log_line(L"下载失败：读取数据失败");
+                        progress.failed = true;
+                        return;
+                    }
+                    if (read == 0) {
+                        break;
+                    }
+                    DWORD written = 0;
+                    if (!WriteFile(output.value, buffer.data(), read, &written, nullptr) || written != read) {
+                        log_line(L"下载失败：写入临时文件失败");
+                        progress.failed = true;
+                        return;
+                    }
+                    downloaded += read;
+                    progress.downloaded = downloaded;
+                    available -= read;
+                }
+            }
+
+            progress.completed = !progress.cancel_requested.load();
+        } catch (const std::exception&) {
+            progress.failed = true;
         }
-        if (available == 0) {
+    });
+
+    while (!progress.completed.load() && !progress.failed.load()) {
+        if (ui.cancelled()) {
+            progress.cancel_requested = true;
+            request.close();
             break;
         }
-
-        while (available > 0 && !ui.cancelled()) {
-            DWORD chunk = std::min<DWORD>(available, static_cast<DWORD>(buffer.size()));
-            DWORD read = 0;
-            if (!WinHttpReadData(request.value, buffer.data(), chunk, &read)) {
-                log_line(L"下载失败：读取数据失败");
-                return false;
-            }
-            if (read == 0) {
-                break;
-            }
-            DWORD written = 0;
-            if (!WriteFile(output.value, buffer.data(), read, &written, nullptr) || written != read) {
-                log_line(L"下载失败：写入临时文件失败");
-                return false;
-            }
-            downloaded += read;
-            available -= read;
-            ui.set_download_stats(downloaded, total_size);
-        }
+        ui.set_download_stats(progress.downloaded.load(), total_size);
+        Sleep(100);
     }
 
     if (ui.cancelled()) {
+        progress.cancel_requested = true;
+        request.close();
+    }
+
+    if (worker.joinable()) {
+        worker.join();
+    }
+
+    if (progress.cancel_requested.load()) {
         log_line(L"下载取消");
+        return false;
+    }
+    if (progress.failed.load()) {
         return false;
     }
 
     ui.set_progress(100);
-    ui.set_download_stats(downloaded, total_size);
+    ui.set_download_stats(progress.downloaded.load(), total_size);
     log_line(L"单线程下载完成");
     return true;
 }

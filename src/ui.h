@@ -17,6 +17,7 @@ public:
     void set_download_stats(std::uint64_t downloaded, std::uint64_t total_size);
     void pump();
     bool cancelled() const;
+    void request_cancel();
 
 private:
     static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);

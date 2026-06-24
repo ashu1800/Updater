@@ -19,6 +19,16 @@ bool test_no_ui_enabled() {
     return length > 0 && wcscmp(value, L"1") == 0;
 }
 
+bool abort_if_cancelled(ProgressUi& ui, const std::wstring& download_path) {
+    ui.pump();
+    if (!ui.cancelled()) {
+        return false;
+    }
+    log_line(L"更新已取消");
+    DeleteFileW(download_path.c_str());
+    return true;
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
@@ -62,6 +72,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         DeleteFileW(download_path.c_str());
         return static_cast<int>(ExitCode::DownloadFailed);
     }
+    if (abort_if_cancelled(ui, download_path)) {
+        return static_cast<int>(ExitCode::DownloadFailed);
+    }
 
     ui.set_status(L"正在校验文件...");
     try {
@@ -81,6 +94,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         return static_cast<int>(ExitCode::HashMismatch);
     }
     log_line(L"文件校验通过");
+    if (abort_if_cancelled(ui, download_path)) {
+        return static_cast<int>(ExitCode::DownloadFailed);
+    }
 
     ExitCode replace_code = replace_target(download_path, options.target, ui);
     if (replace_code != ExitCode::Success) {
