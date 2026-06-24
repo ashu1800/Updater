@@ -4,6 +4,7 @@
 #include "hash.h"
 #include "log.h"
 #include "ui.h"
+#include "ui_format.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -38,6 +39,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     if (!ui.create()) {
         log_line(L"进度窗口创建失败，继续执行更新");
     }
+    ui.set_file_info(extract_file_name(options.target), 0);
 
     std::wstring download_path = temp_download_path();
     DeleteFileW(download_path.c_str());

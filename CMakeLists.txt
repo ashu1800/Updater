@@ -10,6 +10,7 @@ add_library(updater_core
     src/download_plan.cpp
     src/hash.cpp
     src/log.cpp
+    src/ui_format.cpp
 )
 
 target_include_directories(updater_core PUBLIC src)
@@ -24,13 +25,14 @@ add_executable(updater WIN32
     src/ui.cpp
 )
 
-target_link_libraries(updater PRIVATE updater_core winhttp comctl32 shell32)
+target_link_libraries(updater PRIVATE updater_core winhttp shell32)
 target_compile_definitions(updater PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
 add_executable(updater_tests
     tests/test_args.cpp
     tests/test_download_plan.cpp
     tests/test_hash.cpp
+    tests/test_ui_format.cpp
     tests/test_main.cpp
 )
 

@@ -350,6 +350,7 @@ bool download_file_single_threaded(const UrlParts& parts,
     std::uint64_t total_size = known_total_size != UnknownTotalSize
         ? known_total_size
         : query_content_length(request.value);
+    ui.set_file_info(L"", total_size);
 
     FileHandle output{CreateFileW(output_path.c_str(), GENERIC_WRITE, 0, nullptr,
                                   CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)};
@@ -387,9 +388,7 @@ bool download_file_single_threaded(const UrlParts& parts,
             }
             downloaded += read;
             available -= read;
-            if (total_size > 0) {
-                ui.set_progress(static_cast<int>((downloaded * 100) / total_size));
-            }
+            ui.set_download_stats(downloaded, total_size);
         }
     }
 
@@ -399,6 +398,7 @@ bool download_file_single_threaded(const UrlParts& parts,
     }
 
     ui.set_progress(100);
+    ui.set_download_stats(downloaded, total_size);
     log_line(L"单线程下载完成");
     return true;
 }
@@ -424,6 +424,7 @@ bool download_file_multithreaded(const UrlParts& parts,
     threads.reserve(download_parts.size());
 
     ui.set_status(L"正在多线程下载...");
+    ui.set_file_info(L"", total_size);
     for (const auto& part : download_parts) {
         threads.emplace_back([&, part]() {
             download_range(parts, session, part, timeout_seconds, downloaded, completed_parts, failed);
@@ -432,7 +433,7 @@ bool download_file_multithreaded(const UrlParts& parts,
 
     while (!failed.load() && !ui.cancelled() &&
            completed_parts.load() < static_cast<int>(download_parts.size())) {
-        ui.set_progress(static_cast<int>((downloaded.load() * 100) / total_size));
+        ui.set_download_stats(downloaded.load(), total_size);
         Sleep(100);
     }
 
@@ -462,6 +463,7 @@ bool download_file_multithreaded(const UrlParts& parts,
 
     cleanup_parts(session, download_parts);
     ui.set_progress(100);
+    ui.set_download_stats(total_size, total_size);
     log_line(L"多线程下载完成");
     return true;
 }
